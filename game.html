@@ -123,7 +123,7 @@
   <div class="timer" id="player-timer"></div>
   <div id="photo-box"><img id="player-photo"></div>
   <p class="sub">Поставь метку на карте там, где, по-твоему, сделано фото</p>
-  <div id="player-map"></div>
+  <div id="player-map" class="mini-map" style="height:420px"></div>
   <div class="center">
     <button class="btn" id="btn-answer">Ответить</button>
     <p class="hint" id="player-answer-status"></p>
@@ -227,7 +227,7 @@ let hostMap = null, hostMarkers = [], playerPick = null, playerMap = null;
 let myLastGuess = { lat: 0, lng: 0 };
 
 function makeMap(el, onClick) {
-  const m = L.map(el).setView([55.75, 37.62], 3);
+  const m = L.map(el).setView([61.6688, 50.8364], 12);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18, attribution: '&copy; OpenStreetMap'
   }).addTo(m);
