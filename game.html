@@ -345,10 +345,9 @@ async function endRound(idx) {
   await roomRef.child('state').update({ phase: 'results', round: idx });
 }
 $('btn-next-round').onclick = () => {
-  clearMap(hostMap, hostMarkers);
-  hostUnsub.forEach(u => u && u.off && u.off());
-  hostUnsub = [];
+  hostMarkers = [];
   startRound(currentRoundIdx + 1);
+};
 };
 $('btn-final').onclick = () => showFinal();
 
