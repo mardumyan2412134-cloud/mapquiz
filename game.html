@@ -237,6 +237,7 @@ let playerPick = null, playerMap = null;
 let myLastGuess = { lat: 0, lng: 0 };
 let currentRoundIdx = 0;
 let reviewIdx = 0;
+let hostResultsMap = null, playerResultMap = null;
 const SKIP_PENALTY = 99999;
 
 function makeMap(el, onClick) {
@@ -367,8 +368,9 @@ async function startReview(idx) {
     $('host-results-table').innerHTML = '<tr><td>В этом раунде никто не ответил 😅</td></tr>';
   }
 
-  show('scr-host-results');
-  const m = makeMap('host-results-map');
+    show('scr-host-results');
+  if (hostResultsMap) hostResultsMap.remove();
+  const m = hostResultsMap = makeMap('host-results-map');
   L.marker([place.lat, place.lng]).addTo(m).bindPopup('✅ ' + esc(place.name));
   rows.forEach(r => {
     L.circleMarker([r.lat, r.lng], { radius: 8, color: '#ff5566' }).addTo(m).bindPopup(esc(r.name));
@@ -475,7 +477,8 @@ async function showPlayerResult(idx) {
     $('pr-place').textContent = 'Это было: ' + p.name + '. ' + p.note + ' Расстояние: ' + fmtM(a.meters) + '.';
     $('pr-speed').textContent = '⌛ Ответил за ' + a.spent + ' сек — штраф уменьшен до ' + (60 + Math.round(40 * Math.min(a.spent, ROUND_SECONDS) / ROUND_SECONDS)) + '% дистанции';
     show('scr-player-result');
-    const m = makeMap('player-result-map');
+        if (playerResultMap) playerResultMap.remove();
+    const m = playerResultMap = makeMap('player-result-map');
     L.marker([p.lat, p.lng]).addTo(m).bindPopup('✅ ' + esc(p.name));
     L.circleMarker([myLastGuess.lat, myLastGuess.lng], { radius: 8, color: '#ff5566' }).addTo(m).bindPopup('Твоя догадка');
     L.polyline([[p.lat, p.lng], [myLastGuess.lat, myLastGuess.lng]], { color: '#ffcc00', dashArray: '6 8' })
