@@ -41,6 +41,7 @@
   .hint { color: #9db0c9; font-size: 14px; }
   .status { color: #6fd08c; }
   #host-roster li { margin: 4px 0; }
+  .fast { color: #6fd08c; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -51,6 +52,7 @@
   <p class="sub">Угадай, где сделано фото</p>
   <div class="card center">
     <p class="hint" style="margin-bottom:12px">Играется по сети: ведущий на большом экране, игроки — с телефонов</p>
+    <p class="hint" style="margin-bottom:12px">Меньше очков — лучше! Очки = расстояние до цели в метрах.<br>Быстрый ответ уменьшает штраф (до ×0,6)</p>
     <button class="btn" id="btn-host">Я ведущий</button>
     <button class="btn secondary" id="btn-player">Я игрок</button>
   </div>
@@ -147,6 +149,7 @@
   <div class="card center">
     <p id="pr-line" style="font-size:22px;margin-bottom:6px"></p>
     <p class="hint" id="pr-place"></p>
+    <p class="fast" id="pr-speed"></p>
   </div>
   <div id="player-result-map" class="mini-map"></div>
   <p class="sub" id="pr-wait">Листаем дальше…</p>
@@ -173,7 +176,7 @@ const PLACES = [
 ];
 const ROUND_SECONDS = 60;
 
-// ===== FIREBASE (конфиг уже вставлен) =====
+// ===== FIREBASE =====
 const firebaseConfig = {
   apiKey: "AIzaSyB9ZY5mLi2e1pQt4JlSlxxph225UMIrqYk",
   authDomain: "mapppp2026.firebaseapp.com",
@@ -190,7 +193,7 @@ let DB = null;
 async function initFirebase() {
   try {
     const r = await fetch(DB_URL + '/rooms/.json');
-    if (r.ok || r.status === 401) {  // 401 — база есть, просто закрыта правилами
+    if (r.ok || r.status === 401) {
       firebase.initializeApp(Object.assign({}, firebaseConfig, { databaseURL: DB_URL }));
       DB = firebase.database();
       return;
@@ -217,13 +220,14 @@ function distKm(a, b) {
   const h = Math.sin(dLat/2)**2 + Math.cos(a.lat*d) * Math.cos(b.lat*d) * Math.sin(dLng/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-function pointsFor(km, sec) {
-  if (km > 500) return 0;
-  const base = Math.round(1000 - km * 2);
-  const bonus = Math.round(200 * Math.max(0, 1 - sec / ROUND_SECONDS));
-  return base + bonus;
+// Скоростной коэффициент: мгновенный ответ = ×0,6, ответ в последний момент = ×1,0
+function pointsFor(meters, sec) {
+  const t = Math.max(0, Math.min(sec, ROUND_SECONDS));
+  const k = 0.6 + 0.4 * (t / ROUND_SECONDS);
+  return Math.round(meters * k);
 }
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function fmtM(m) { return m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(m) + ' м'; }
 
 // ===== ЛОКАЛЬНОЕ СОСТОЯНИЕ =====
 let role = null, room = null, roomRef = null, myId = null, myName = '';
@@ -233,6 +237,7 @@ let playerPick = null, playerMap = null;
 let myLastGuess = { lat: 0, lng: 0 };
 let currentRoundIdx = 0;
 let reviewIdx = 0;
+const SKIP_PENALTY = 99999;
 
 function makeMap(el, onClick) {
   const m = L.map(el).setView([61.6688, 50.8364], 12);
@@ -314,24 +319,29 @@ async function endRound(idx) {
   const rows = [];
   for (const pid in answers) {
     const a = answers[pid];
-    const km = distKm({ lat: a.lat, lng: a.lng }, place);
+    const meters = distKm({ lat: a.lat, lng: a.lng }, place) * 1000;
     const spent = Math.max(0, Math.min(ROUND_SECONDS, (a.ts - roundEnd + ROUND_SECONDS * 1000) / 1000));
-    const pts = pointsFor(km, spent);
+    const pts = pointsFor(meters, spent);
     const name = players[pid] ? players[pid].name : '???';
-    await roomRef.child('players/' + pid + '/answers/' + idx).set({ km: Math.round(km), points: pts });
+    await roomRef.child('players/' + pid + '/answers/' + idx).set({ meters: Math.round(meters), points: pts, spent: Math.round(spent) });
     await roomRef.child('players/' + pid + '/total').set((players[pid].total || 0) + pts);
-    rows.push({ name, km: Math.round(km), pts, lat: a.lat, lng: a.lng });
+    rows.push({ name, meters: Math.round(meters), pts, lat: a.lat, lng: a.lng, spent: Math.round(spent) });
   }
-  rows.sort((x, y) => y.pts - x.pts);
+  // Отсутствовавшие в раунде получают штраф
+  for (const pid in players) {
+    if (!answers[pid]) {
+      await roomRef.child('players/' + pid + '/answers/' + idx).set({ meters: SKIP_PENALTY, points: SKIP_PENALTY, spent: ROUND_SECONDS });
+      await roomRef.child('players/' + pid + '/total').set((players[pid].total || 0) + SKIP_PENALTY);
+    }
+  }
+  rows.sort((x, y) => x.pts - y.pts);
   await roomRef.child('rounds/' + idx).set(rows);
 
   if (idx + 1 < places.length) {
-    // Не последний раунд: сразу следующий, без раскрытия ответа
     await roomRef.child('state').update({ phase: 'between', round: idx });
     $('hb-title').textContent = 'Раунд ' + (idx + 1) + ' завершён!';
     show('scr-host-between');
   } else {
-    // Все раунды пройдены — начинаем обзор результатов
     startReview(0);
   }
 }
@@ -343,33 +353,34 @@ async function startReview(idx) {
   if (idx >= places.length) return showFinal();
   reviewIdx = idx;
   await roomRef.child('state').set({ phase: 'review', round: idx, roundEnd: 0 });
-  $('hr-title').textContent = 'Результаты раунда ' + (idx + 1) + ' из ' + places.length;
+  $('hr-title').textContent = 'Раунд ' + (idx + 1) + ' — результаты';
 
   const rowsSnap = await roomRef.child('rounds/' + idx).get();
   const rows = rowsSnap.val() || [];
+  const place = places[idx];
   if (rows.length) {
     $('host-results-table').innerHTML =
-      '<tr><th></th><th>Игрок</th><th>Расстояние</th><th>Баллы</th></tr>' +
+      '<tr><th></th><th>Игрок</th><th>Расстояние</th><th>Очки</th></tr>' +
       rows.map((r, i) => '<tr><td>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '') +
-        '</td><td>' + esc(r.name) + '</td><td>' + r.km + ' км</td><td><b>' + r.pts + '</b></td></tr>').join('');
+        '</td><td>' + esc(r.name) + '</td><td>' + fmtM(r.meters) + '</td><td><b>' + r.pts + '</b></td></tr>').join('');
   } else {
     $('host-results-table').innerHTML = '<tr><td>В этом раунде никто не ответил 😅</td></tr>';
   }
 
   show('scr-host-results');
   const m = makeMap('host-results-map');
-  const place = places[idx];
   L.marker([place.lat, place.lng]).addTo(m).bindPopup('✅ ' + esc(place.name));
   rows.forEach(r => {
     L.circleMarker([r.lat, r.lng], { radius: 8, color: '#ff5566' }).addTo(m).bindPopup(esc(r.name));
-    L.polyline([[place.lat, place.lng], [r.lat, r.lng]], { color: '#ffcc00', dashArray: '6 8' }).addTo(m);
+    const line = L.polyline([[place.lat, place.lng], [r.lat, r.lng]], { color: '#ffcc00', dashArray: '6 8' }).addTo(m);
+    line.bindTooltip(fmtM(r.meters), { permanent: false, sticky: true });
   });
   m.setView([place.lat, place.lng], 13);
 
-  // Общий счёт под таблицей раунда
+  // Общий счёт: выигрывает тот, у кого МЕНЬШЕ
   const t = (await roomRef.child('players').get()).val() || {};
-  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => b.total - a.total);
-  $('host-results-table').innerHTML += '<tr><th colspan="4">Общий счёт</th></tr>' +
+  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => a.total - b.total);
+  $('host-results-table').innerHTML += '<tr><th colspan="4">Общий счёт (меньше — лучше)</th></tr>' +
     totals.map((p, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td colspan="2">' + p.total + '</td></tr>').join('');
 
   $('btn-next-review').textContent = (idx + 1 < places.length) ? 'Результаты следующего раунда' : 'Финальные итоги';
@@ -380,10 +391,12 @@ $('btn-skip-final').onclick = () => showFinal();
 
 async function showFinal() {
   const t = (await roomRef.child('players').get()).val() || {};
-  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => b.total - a.total);
-  $('final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Баллы</th></tr>' +
+  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => a.total - b.total);
+  const winner = totals[0];
+  $('final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Очки (меньше — лучше)</th></tr>' +
     totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
       '</td><td>' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
+  if (winner) $('final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Победитель: <b>' + esc(winner.name) + '</b></td></tr>';
   await roomRef.child('state').set({ phase: 'final', round: places.length, roundEnd: 0 });
   show('scr-host-final');
   const m = makeMap('final-map');
@@ -451,24 +464,27 @@ $('btn-answer').onclick = async () => {
   $('player-answer-status').textContent = '✅ Ответ принят! Ждём остальных…';
 };
 
-// Результат раунда показывается только во время обзора (после всех раундов)
+// Результат раунда показывается только во время обзора
 async function showPlayerResult(idx) {
   clearInterval(window._pt);
   const p = places[idx];
   const a = (await roomRef.child('players/' + myId + '/answers/' + idx).get()).val();
   $('pr-title').textContent = 'Раунд ' + (idx + 1) + ' — результаты';
-  if (p && a) {
-    $('pr-line').innerHTML = 'Ты набрал <b>' + a.points + '</b> баллов';
-    $('pr-place').textContent = 'Это было: ' + p.name + '. ' + p.note + ' Расстояние: ' + a.km + ' км.';
+  if (p && a && a.meters < SKIP_PENALTY) {
+    $('pr-line').innerHTML = 'Твой результат: <b>' + a.points + '</b> очков';
+    $('pr-place').textContent = 'Это было: ' + p.name + '. ' + p.note + ' Расстояние: ' + fmtM(a.meters) + '.';
+    $('pr-speed').textContent = '⌛ Ответил за ' + a.spent + ' сек — штраф уменьшен до ' + (60 + Math.round(40 * Math.min(a.spent, ROUND_SECONDS) / ROUND_SECONDS)) + '% дистанции';
     show('scr-player-result');
     const m = makeMap('player-result-map');
     L.marker([p.lat, p.lng]).addTo(m).bindPopup('✅ ' + esc(p.name));
     L.circleMarker([myLastGuess.lat, myLastGuess.lng], { radius: 8, color: '#ff5566' }).addTo(m).bindPopup('Твоя догадка');
-    L.polyline([[p.lat, p.lng], [myLastGuess.lat, myLastGuess.lng]], { color: '#ffcc00', dashArray: '6 8' }).addTo(m);
+    L.polyline([[p.lat, p.lng], [myLastGuess.lat, myLastGuess.lng]], { color: '#ffcc00', dashArray: '6 8' })
+      .addTo(m).bindTooltip(fmtM(a.meters), { permanent: true });
     m.setView([p.lat, p.lng], 13);
   } else if (p) {
-    $('pr-line').textContent = 'Ты не успел ответить в этом раунде 😔';
+    $('pr-line').textContent = 'Ты не успел ответить в этом раунде 😔 Штраф: ' + SKIP_PENALTY + ' очков';
     $('pr-place').textContent = 'Это было: ' + p.name;
+    $('pr-speed').textContent = '';
     show('scr-player-result');
   }
 }
@@ -476,10 +492,14 @@ async function showPlayerResult(idx) {
 async function showPlayerFinal() {
   clearInterval(window._pt);
   const t = (await roomRef.child('players').get()).val() || {};
-  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => b.total - a.total);
-  $('player-final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Баллы</th></tr>' +
+  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => a.total - b.total);
+  const winner = totals[0];
+  $('player-final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Очки</th></tr>' +
     totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
       '</td><td>' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
+  if (winner && winner.name === myName) {
+    $('player-final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Ты победил!</td></tr>';
+  }
   show('scr-player-final');
 }
 </script>
