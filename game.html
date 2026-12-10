@@ -324,7 +324,7 @@ async function endRound(idx) {
     const spent = Math.max(0, Math.min(ROUND_SECONDS, (a.ts - roundEnd + ROUND_SECONDS * 1000) / 1000));
     const pts = pointsFor(meters, spent);
     const name = players[pid] ? players[pid].name : '???';
-    await roomRef.child('players/' + pid + '/answers/' + idx).set({ meters: Math.round(meters), points: pts, spent: Math.round(spent) });
+    await roomRef.child('players/' + pid + '/answers/' + idx).set({ meters: Math.round(meters), points: pts, spent: Math.round(spent), lat: a.lat, lng: a.lng });
     await roomRef.child('players/' + pid + '/total').set((players[pid].total || 0) + pts);
     rows.push({ name, meters: Math.round(meters), pts, lat: a.lat, lng: a.lng, spent: Math.round(spent) });
   }
@@ -480,8 +480,8 @@ async function showPlayerResult(idx) {
         if (playerResultMap) playerResultMap.remove();
     const m = playerResultMap = makeMap('player-result-map');
     L.marker([p.lat, p.lng]).addTo(m).bindPopup('✅ ' + esc(p.name));
-    L.circleMarker([myLastGuess.lat, myLastGuess.lng], { radius: 8, color: '#ff5566' }).addTo(m).bindPopup('Твоя догадка');
-    L.polyline([[p.lat, p.lng], [myLastGuess.lat, myLastGuess.lng]], { color: '#ffcc00', dashArray: '6 8' })
+    L.circleMarker([a.lat, a.lng], { radius: 8, color: '#ff5566' }).addTo(m).bindPopup('Твоя догадка');
+L.polyline([[p.lat, p.lng], [a.lat, a.lng]], { color: '#ffcc00', dashArray: '6 8' })
       .addTo(m).bindTooltip(fmtM(a.meters), { permanent: true });
     m.setView([p.lat, p.lng], 13);
   } else if (p) {
