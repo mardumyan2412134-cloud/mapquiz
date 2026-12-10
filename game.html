@@ -186,7 +186,7 @@ let DB = null;
 async function initFirebase() {
   for (const url of DB_URL_CANDIDATES) {
     try {
-      const r = await fetch(url + '/.json');
+      const r = await fetch(url + '/rooms/.json');
       if (r.ok || r.status === 401) {  // 401 — база есть, просто закрыта правилами
         firebase.initializeApp(Object.assign({}, firebaseConfig, { databaseURL: url }));
         DB = firebase.database();
