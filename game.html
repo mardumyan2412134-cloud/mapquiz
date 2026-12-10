@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Фото-геовикторина</title>
+<title>Фото-геовикторина 🎄</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -12,24 +12,53 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f1420; color: #eef2f7; min-height: 100vh; }
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    color: #eef2f7; min-height: 100vh;
+    background: radial-gradient(ellipse at top, #16324f 0%, #0b1d33 55%, #071223 100%);
+  }
+  .garland {
+    height: 8px; position: sticky; top: 0; z-index: 10000;
+    background: linear-gradient(90deg,
+      #e63946 0 12%, #ffd166 12% 24%, #2a9d5c 24% 36%,
+      #e63946 36% 48%, #ffd166 48% 60%, #2a9d5c 60% 72%,
+      #e63946 72% 84%, #ffd166 84% 100%);
+    border-radius: 0 0 6px 6px;
+    box-shadow: 0 0 12px rgba(255, 209, 102, .45);
+  }
+  .snow { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 9999; }
+  .flake {
+    position: absolute; top: -50px; color: #ffffff; user-select: none;
+    animation: fall linear infinite;
+    text-shadow: 0 0 8px rgba(170, 210, 255, .9);
+  }
+  @keyframes fall { to { transform: translateY(112vh) rotate(340deg); } }
   .screen { display: none; max-width: 1100px; margin: 0 auto; padding: 20px; }
   .screen.active { display: block; }
-  h1 { text-align: center; margin: 18px 0 6px; font-size: 30px; }
+  h1 { text-align: center; margin: 18px 0 6px; font-size: 30px; color: #fff;
+       text-shadow: 0 0 14px rgba(255, 209, 102, .55); }
+  h1::before { content: "\2744 "; }
   h2 { margin: 14px 0 8px; }
-  .sub { text-align: center; color: #9db0c9; margin-bottom: 18px; }
-  .btn { display: inline-block; background: #ffcc00; color: #1a1a1a; border: none; border-radius: 10px;
-         padding: 13px 26px; font-size: 17px; font-weight: 600; cursor: pointer; margin: 6px; }
-  .btn.secondary { background: #2c3a52; color: #eef2f7; }
-  .btn:disabled { opacity: .45; cursor: default; }
-  input { background: #1b2536; border: 1px solid #33445f; color: #eef2f7; border-radius: 8px;
+  .sub { text-align: center; color: #b9cbe4; margin-bottom: 18px; }
+  .btn {
+    display: inline-block; background: linear-gradient(180deg, #e84545, #b3151f);
+    color: #fff; border: 2px solid #ffd166; border-radius: 12px;
+    padding: 13px 26px; font-size: 17px; font-weight: 600; cursor: pointer; margin: 6px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+    transition: transform .12s, box-shadow .12s;
+  }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 7px 18px rgba(0, 0, 0, .45); }
+  .btn.secondary { background: linear-gradient(180deg, #1f7a4d, #145b38); border-color: #b7e4c7; }
+  .btn:disabled { opacity: .45; cursor: default; transform: none; }
+  input { background: #13223a; border: 1px solid #35507a; color: #eef2f7; border-radius: 8px;
           padding: 11px 14px; font-size: 16px; width: 100%; max-width: 340px; display: block; margin: 8px auto; }
-  .card { background: #1b2536; border: 1px solid #2c3a52; border-radius: 14px; padding: 18px; margin: 12px auto; max-width: 640px; }
+  .card { background: rgba(19, 34, 58, .92); border: 1px solid #35507a; border-radius: 14px;
+          padding: 18px; margin: 12px auto; max-width: 640px; }
   #map { width: 100%; height: 420px; border-radius: 12px; }
   .mini-map { width: 100%; height: 260px; border-radius: 12px; margin-top: 10px; }
   #photo-box { text-align: center; margin: 10px auto; max-width: 640px; }
   #photo-box img { max-width: 100%; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
-  .timer { font-size: 26px; font-weight: 700; text-align: center; margin: 8px; color: #ffcc00; }
+  .timer { font-size: 26px; font-weight: 700; text-align: center; margin: 8px; color: #ffd166; }
   .timer.warn { color: #ff5566; }
   table { width: 100%; border-collapse: collapse; margin: 10px 0; }
   th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid #2c3a52; }
@@ -37,19 +66,28 @@
   .medal { font-size: 20px; }
   .center { text-align: center; }
   #qr { background: #fff; padding: 10px; border-radius: 10px; display: inline-block; }
-  .code { font-size: 34px; letter-spacing: 8px; font-weight: 800; color: #ffcc00; }
+  .code { font-size: 34px; letter-spacing: 8px; font-weight: 800; color: #ffd166; }
   .hint { color: #9db0c9; font-size: 14px; }
   .status { color: #6fd08c; }
   #host-roster li { margin: 4px 0; }
   .fast { color: #6fd08c; font-size: 13px; }
+  .emo-pin {
+    background: rgba(11, 20, 35, .88); border: 1.5px solid #ffd166; border-radius: 10px;
+    padding: 3px 7px; text-align: center; color: #fff; font-size: 12px; white-space: nowrap;
+    font-family: 'Segoe UI', Arial, sans-serif;
+  }
+  .emo-pin .emo { font-size: 22px; line-height: 1.1; }
+  .emo-correct { font-size: 30px; filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
+  .leaflet-control-attribution { background: rgba(255,255,255,.75); }
 </style>
 </head>
 <body>
+<div class="garland"></div>
 
 <!-- ЭКРАН ВЫБОРА РОЛИ -->
 <div class="screen active" id="scr-start">
   <h1>Фото-геовикторина</h1>
-  <p class="sub">Угадай, где сделано фото</p>
+  <p class="sub">Угадай, где сделано фото 🎅</p>
   <div class="card center">
     <p class="hint" style="margin-bottom:12px">Играется по сети: ведущий на большом экране, игроки — с телефонов</p>
     <p class="hint" style="margin-bottom:12px">Меньше очков — лучше! Очки = расстояние до цели в метрах.<br>Быстрый ответ уменьшает штраф (до ×0,6)</p>
@@ -151,7 +189,8 @@
     <p class="hint" id="pr-place"></p>
     <p class="fast" id="pr-speed"></p>
   </div>
-  <div id="player-result-map" class="mini-map"></div>
+  <div id="player-result-map" class="mini-map" style="height:340px"></div>
+  <div class="card"><table id="player-results-table"></table></div>
   <p class="sub" id="pr-wait">Листаем дальше…</p>
 </div>
 
@@ -229,15 +268,55 @@ function pointsFor(meters, sec) {
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 function fmtM(m) { return m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(m) + ' м'; }
 
+// ===== НОВОГОДНИЕ МЕТКИ =====
+const EMOJIS = ['🎅', '🤶', '⛄', '🦌', '🎁', '❄️', '🌟', '🔔', '🧦', '🍬'];
+// Стабильный подбор эмодзи по имени: один и тот же ник = один и тот же персонаж везде
+function holidayIcon(name) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return EMOJIS[h % EMOJIS.length];
+}
+function pinIcon(name, emoji) {
+  return L.divIcon({
+    className: '',
+    html: '<div class="emo-pin"><div class="emo">' + (emoji || holidayIcon(name)) + '</div><div>' + esc(name) + '</div></div>',
+    iconSize: [90, 56], iconAnchor: [45, 50]
+  });
+}
+function correctPin(name) {
+  return L.divIcon({
+    className: '',
+    html: '<div class="emo-correct">🎄</div>',
+    iconSize: [40, 44], iconAnchor: [20, 40]
+  });
+}
+
+// ===== ПАДАЮЩИЕ СНЕЖИНКИ =====
+(function snowfall() {
+  const wrap = document.createElement('div');
+  wrap.className = 'snow';
+  document.body.appendChild(wrap);
+  for (let i = 0; i < 55; i++) {
+    const f = document.createElement('div');
+    f.className = 'flake';
+    f.textContent = '❄';
+    f.style.left = (Math.random() * 100) + '%';
+    f.style.fontSize = (10 + Math.random() * 18) + 'px';
+    f.style.opacity = (0.25 + Math.random() * 0.7).toFixed(2);
+    f.style.animationDuration = (6 + Math.random() * 10) + 's';
+    f.style.animationDelay = (-Math.random() * 14) + 's';
+    wrap.appendChild(f);
+  }
+})();
+
 // ===== ЛОКАЛЬНОЕ СОСТОЯНИЕ =====
 let role = null, room = null, roomRef = null, myId = null, myName = '';
 let places = PLACES.slice(0, 10);
 let hostUnsub = [], playerUnsub = [];
 let playerPick = null, playerMap = null;
-let myLastGuess = { lat: 0, lng: 0 };
 let currentRoundIdx = 0;
 let reviewIdx = 0;
-let hostResultsMap = null, playerResultMap = null;
+const hostMapBox = { m: null }, playerResBox = { m: null };
 const SKIP_PENALTY = 99999;
 
 function makeMap(el, onClick) {
@@ -265,7 +344,7 @@ $('btn-host').onclick = async () => {
   hostUnsub.push(roomRef.child('players').on('value', snap => {
     const players = snap.val() || {};
     const names = Object.values(players).map(p => esc(p.name));
-    $('host-roster').innerHTML = names.map(n => '<li>👤 ' + n + '</li>').join('') || '<li class="hint">Пока никого — покажи QR-код залу</li>';
+    $('host-roster').innerHTML = names.map(n => '<li>🎅 ' + n + '</li>').join('') || '<li class="hint">Пока никого — покажи QR-код залу</li>';
     $('btn-start-game').disabled = names.length === 0;
   }));
 };
@@ -291,7 +370,7 @@ function startRound(idx) {
   show('scr-host-question');
   tickHostTimer(idx);
   hostUnsub.push(roomRef.child('answers/' + idx).on('value', snap => {
-    $('host-progress').textContent = 'Ответили: ' + snap.numChildren();
+    $('host-progress').textContent = 'Ответили: ' + snap.numChildren() + ' ❄';
   }));
 }
 
@@ -349,42 +428,49 @@ async function endRound(idx) {
 
 $('btn-next-round').onclick = () => startRound(currentRoundIdx + 1);
 
+// ===== ОБЩАЯ ОТРИСОВКА РЕЗУЛЬТАТОВ (ведущий и игрок показывают одно и то же) =====
+async function renderResults(idx, mapEl, tableEl, box) {
+  const rowsSnap = await roomRef.child('rounds/' + idx).get();
+  const rows = rowsSnap.val() || [];
+  const place = places[idx];
+
+  if (tableEl) {
+    if (rows.length) {
+      tableEl.innerHTML =
+        '<tr><th></th><th>Игрок</th><th>Расстояние</th><th>Очки</th></tr>' +
+        rows.map((r, i) => '<tr><td>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '') +
+          '</td><td>' + holidayIcon(r.name || '?') + ' ' + esc(r.name) + '</td><td>' + fmtM(r.meters) + '</td><td><b>' + r.pts + '</b></td></tr>').join('');
+    } else {
+      tableEl.innerHTML = '<tr><td>В этом раунде никто не ответил 😅</td></tr>';
+    }
+    const t = (await roomRef.child('players').get()).val() || {};
+    const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => a.total - b.total);
+    tableEl.innerHTML += '<tr><th colspan="4">Общий счёт (меньше — лучше)</th></tr>' +
+      totals.map((p, i) => '<tr><td>' + (i + 1) + '</td><td>' + holidayIcon(p.name || '?') + ' ' + esc(p.name) + '</td><td colspan="2">' + p.total + '</td></tr>').join('');
+  }
+
+  if (mapEl) {
+    if (box.m) box.m.remove();
+    const m = box.m = makeMap(mapEl);
+    L.marker([place.lat, place.lng], { icon: correctPin(place.name) }).addTo(m).bindPopup('✅ ' + esc(place.name));
+    rows.forEach(r => {
+      if (r.lat == null) return; // пропустивший раунд — без метки
+      L.marker([r.lat, r.lng], { icon: pinIcon(r.name) }).addTo(m).bindPopup(esc(r.name));
+      const line = L.polyline([[place.lat, place.lng], [r.lat, r.lng]], { color: '#ffd166', dashArray: '6 8' }).addTo(m);
+      line.bindTooltip(fmtM(r.meters), { permanent: false, sticky: true });
+    });
+    m.setView([place.lat, place.lng], 12);
+  }
+}
+
 // ===== ОБЗОР РЕЗУЛЬТАТОВ ПОСЛЕ ВСЕХ РАУНДОВ =====
 async function startReview(idx) {
   if (idx >= places.length) return showFinal();
   reviewIdx = idx;
   await roomRef.child('state').set({ phase: 'review', round: idx, roundEnd: 0 });
   $('hr-title').textContent = 'Раунд ' + (idx + 1) + ' — результаты';
-
-  const rowsSnap = await roomRef.child('rounds/' + idx).get();
-  const rows = rowsSnap.val() || [];
-  const place = places[idx];
-  if (rows.length) {
-    $('host-results-table').innerHTML =
-      '<tr><th></th><th>Игрок</th><th>Расстояние</th><th>Очки</th></tr>' +
-      rows.map((r, i) => '<tr><td>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '') +
-        '</td><td>' + esc(r.name) + '</td><td>' + fmtM(r.meters) + '</td><td><b>' + r.pts + '</b></td></tr>').join('');
-  } else {
-    $('host-results-table').innerHTML = '<tr><td>В этом раунде никто не ответил 😅</td></tr>';
-  }
-
-    show('scr-host-results');
-  if (hostResultsMap) hostResultsMap.remove();
-  const m = hostResultsMap = makeMap('host-results-map');
-  L.marker([place.lat, place.lng]).addTo(m).bindPopup('✅ ' + esc(place.name));
-  rows.forEach(r => {
-    L.circleMarker([r.lat, r.lng], { radius: 8, color: '#ff5566' }).addTo(m).bindPopup(esc(r.name));
-    const line = L.polyline([[place.lat, place.lng], [r.lat, r.lng]], { color: '#ffcc00', dashArray: '6 8' }).addTo(m);
-    line.bindTooltip(fmtM(r.meters), { permanent: false, sticky: true });
-  });
-  m.setView([place.lat, place.lng], 13);
-
-  // Общий счёт: выигрывает тот, у кого МЕНЬШЕ
-  const t = (await roomRef.child('players').get()).val() || {};
-  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => a.total - b.total);
-  $('host-results-table').innerHTML += '<tr><th colspan="4">Общий счёт (меньше — лучше)</th></tr>' +
-    totals.map((p, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td colspan="2">' + p.total + '</td></tr>').join('');
-
+  show('scr-host-results');
+  await renderResults(idx, 'host-results-map', $('host-results-table'), hostMapBox);
   $('btn-next-review').textContent = (idx + 1 < places.length) ? 'Результаты следующего раунда' : 'Финальные итоги';
 }
 
@@ -397,12 +483,12 @@ async function showFinal() {
   const winner = totals[0];
   $('final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Очки (меньше — лучше)</th></tr>' +
     totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
-      '</td><td>' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
-  if (winner) $('final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Победитель: <b>' + esc(winner.name) + '</b></td></tr>';
+      '</td><td>' + holidayIcon(p.name || '?') + ' ' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
+  if (winner) $('final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Победитель: <b>' + holidayIcon(winner.name) + ' ' + esc(winner.name) + '</b>!</td></tr>';
   await roomRef.child('state').set({ phase: 'final', round: places.length, roundEnd: 0 });
   show('scr-host-final');
   const m = makeMap('final-map');
-  places.forEach(p => L.marker([p.lat, p.lng]).addTo(m).bindPopup('📸 ' + esc(p.name)));
+  places.forEach(p => L.marker([p.lat, p.lng], { icon: correctPin(p.name) }).addTo(m).bindPopup('📸 ' + esc(p.name)));
   m.fitBounds(places.map(p => [p.lat, p.lng]));
 }
 $('btn-restart').onclick = () => location.reload();
@@ -423,7 +509,7 @@ $('btn-join').onclick = async () => {
   localStorage.setItem('pid_' + code, myId);
   await roomRef.child('players/' + myId).update({ name: myName, total: 0 });
   show('scr-player-wait');
-  $('pw-welcome').textContent = 'Привет, ' + myName + '!';
+  $('pw-welcome').textContent = 'Привет, ' + holidayIcon(myName) + ' ' + myName + '!';
   $('pw-status').textContent = 'Ведущий готовит игру…';
   playerUnsub.push(roomRef.child('state').on('value', snap => {
     const s = snap.val() || {};
@@ -443,7 +529,7 @@ async function showPlayerQuestion(idx) {
   $('player-answer-status').textContent = '';
   playerPick = null;
   show('scr-player-question');
-  if (!playerMap) { playerMap = makeMap('player-map', ll => { playerPick = ll; if (window._pm) playerMap.removeLayer(window._pm); window._pm = L.marker(ll).addTo(playerMap); }); }
+  if (!playerMap) { playerMap = makeMap('player-map', ll => { playerPick = ll; if (window._pm) playerMap.removeLayer(window._pm); window._pm = L.marker(ll, { icon: pinIcon(myName) }).addTo(playerMap); }); }
   else setTimeout(() => playerMap.invalidateSize(), 200);
   clearInterval(window._pt);
   window._pt = setInterval(async () => {
@@ -461,12 +547,11 @@ $('btn-answer').onclick = async () => {
   await roomRef.child('answers/' + st.round + '/' + myId).set({
     lat: playerPick.lat, lng: playerPick.lng, name: myName, ts: Date.now()
   });
-  myLastGuess = { lat: playerPick.lat, lng: playerPick.lng };
   $('btn-answer').disabled = true;
   $('player-answer-status').textContent = '✅ Ответ принят! Ждём остальных…';
 };
 
-// Результат раунда показывается только во время обзора
+// Результат раунда показывается только во время обзора — и выглядит как у ведущего
 async function showPlayerResult(idx) {
   clearInterval(window._pt);
   const p = places[idx];
@@ -476,20 +561,13 @@ async function showPlayerResult(idx) {
     $('pr-line').innerHTML = 'Твой результат: <b>' + a.points + '</b> очков';
     $('pr-place').textContent = 'Это было: ' + p.name + '. ' + p.note + ' Расстояние: ' + fmtM(a.meters) + '.';
     $('pr-speed').textContent = '⌛ Ответил за ' + a.spent + ' сек — штраф уменьшен до ' + (60 + Math.round(40 * Math.min(a.spent, ROUND_SECONDS) / ROUND_SECONDS)) + '% дистанции';
-    show('scr-player-result');
-        if (playerResultMap) playerResultMap.remove();
-    const m = playerResultMap = makeMap('player-result-map');
-    L.marker([p.lat, p.lng]).addTo(m).bindPopup('✅ ' + esc(p.name));
-    L.circleMarker([a.lat, a.lng], { radius: 8, color: '#ff5566' }).addTo(m).bindPopup('Твоя догадка');
-L.polyline([[p.lat, p.lng], [a.lat, a.lng]], { color: '#ffcc00', dashArray: '6 8' })
-      .addTo(m).bindTooltip(fmtM(a.meters), { permanent: true });
-    m.setView([p.lat, p.lng], 13);
   } else if (p) {
     $('pr-line').textContent = 'Ты не успел ответить в этом раунде 😔 Штраф: ' + SKIP_PENALTY + ' очков';
     $('pr-place').textContent = 'Это было: ' + p.name;
     $('pr-speed').textContent = '';
-    show('scr-player-result');
   }
+  show('scr-player-result');
+  await renderResults(idx, 'player-result-map', $('player-results-table'), playerResBox);
 }
 
 async function showPlayerFinal() {
@@ -499,7 +577,7 @@ async function showPlayerFinal() {
   const winner = totals[0];
   $('player-final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Очки</th></tr>' +
     totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
-      '</td><td>' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
+      '</td><td>' + holidayIcon(p.name || '?') + ' ' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
   if (winner && winner.name === myName) {
     $('player-final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Ты победил!</td></tr>';
   }
