@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Фото-геовикторина</title>
+<title>Фото-геовикторина 🎄</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -13,27 +13,27 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Segoe UI', Arial, sans-serif; color: #eef2f7; min-height: 100vh;
-         background: linear-gradient(180deg, #0a1230 0%, #122050 55%, #1b2a5e 100%); }
-  .screen { display: none; max-width: 1100px; margin: 0 auto; padding: 20px; }
+         background: linear-gradient(180deg, #0b1830, #13253f 55%, #0e1a2e); }
+  .garland { position: fixed; top: 0; left: 0; right: 0; height: 7px; z-index: 10000;
+    background: repeating-linear-gradient(90deg, #ff5566 0 14px, #ffcc00 14px 28px, #6fd08c 28px 42px, #4da3ff 42px 56px);
+    box-shadow: 0 0 12px rgba(255, 220, 120, .75); }
+  #snow { position: fixed; inset: 0; pointer-events: none; z-index: 9999; }
+  .screen { display: none; max-width: 1100px; margin: 0 auto; padding: 20px; position: relative; z-index: 1; }
   .screen.active { display: block; }
-  h1 { text-align: center; margin: 18px 0 6px; font-size: 30px; color: #ffcc00;
-       text-shadow: 0 0 14px rgba(255,204,0,.45); }
-  h1::before { content: '\2744 '; color: #bfe3ff; text-shadow: none; }
-  h1::after  { content: ' \2744'; color: #bfe3ff; text-shadow: none; }
-  h2 { margin: 14px 0 8px; }
+  h1 { text-align: center; margin: 18px 0 6px; font-size: 30px; color: #ffe9a8;
+       text-shadow: 0 0 14px rgba(255, 204, 0, .45); }
+  h2 { margin: 14px 0 8px; color: #ffe9a8; }
   .sub { text-align: center; color: #9db0c9; margin-bottom: 18px; }
-  .btn { display: inline-block; background: linear-gradient(180deg, #e53935, #b71c1c); color: #fff;
-         border: 2px solid #ffcc00; border-radius: 12px; padding: 13px 26px; font-size: 17px;
-         font-weight: 600; cursor: pointer; margin: 6px; box-shadow: 0 4px 14px rgba(229,57,53,.4);
-         transition: transform .15s; }
-  .btn:hover { transform: translateY(-2px); }
-  .btn.secondary { background: linear-gradient(180deg, #2e7d32, #1b5e20); border-color: #6fd08c;
-                   box-shadow: 0 4px 14px rgba(46,125,50,.4); }
-  .btn:disabled { opacity: .45; cursor: default; transform: none; }
+  .btn { display: inline-block; background: linear-gradient(180deg, #ff6b6b, #c62828); color: #fff;
+         border: 2px solid #ffd54f; border-radius: 10px; padding: 13px 26px; font-size: 17px; font-weight: 600;
+         cursor: pointer; margin: 6px; box-shadow: 0 3px 10px rgba(0,0,0,.35); transition: transform .15s; }
+  .btn.secondary { background: linear-gradient(180deg, #2e7d32, #1b5e20); border-color: #a5d6a7; color: #eef2f7; }
+  .btn:hover:not(:disabled) { transform: translateY(-2px); }
+  .btn:disabled { opacity: .45; cursor: default; }
   input { background: #1b2536; border: 1px solid #33445f; color: #eef2f7; border-radius: 8px;
           padding: 11px 14px; font-size: 16px; width: 100%; max-width: 340px; display: block; margin: 8px auto; }
-  .card { background: rgba(27,37,54,.92); border: 1px solid #33445f; border-radius: 14px;
-          padding: 18px; margin: 12px auto; max-width: 640px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+  .card { background: rgba(27,37,54,.92); border: 1px solid #2c3a52; border-radius: 14px; padding: 18px;
+          margin: 12px auto; max-width: 640px; }
   #map { width: 100%; height: 420px; border-radius: 12px; }
   .mini-map { width: 100%; height: 260px; border-radius: 12px; margin-top: 10px; }
   #photo-box { text-align: center; margin: 10px auto; max-width: 640px; }
@@ -49,38 +49,26 @@
   .code { font-size: 34px; letter-spacing: 8px; font-weight: 800; color: #ffcc00; }
   .hint { color: #9db0c9; font-size: 14px; }
   .status { color: #6fd08c; }
-  #host-roster li { margin: 4px 0; }
+  #host-roster li { margin: 4px 0; list-style: none; }
   .fast { color: #6fd08c; font-size: 13px; }
-  /* Гирлянда */
-  .garland { position: fixed; top: 0; left: 0; right: 0; height: 10px; z-index: 10001; pointer-events: none;
-    background: repeating-linear-gradient(90deg, #ff5566 0 14px, #ffcc00 14px 28px, #6fd08c 28px 42px, #5aa9ff 42px 56px);
-    box-shadow: 0 0 14px rgba(255,204,0,.75), 0 2px 6px rgba(0,0,0,.5); }
-  /* Снежинки */
-  .snow { position: fixed; top: -50px; z-index: 10000; pointer-events: none; color: #fff;
-          animation-name: fall; animation-timing-function: linear; animation-iteration-count: infinite; }
-  @keyframes fall {
-    0%   { transform: translateY(0) rotate(0deg); }
-    100% { transform: translateY(115vh) rotate(340deg); }
-  }
-  /* Новогодние метки игроков */
-  .pin-wrap { background: transparent; border: none; }
-  .pin { width: 36px; height: 36px; border-radius: 50%; background: #fff; border: 3px solid #ff5566;
-         display: flex; align-items: center; justify-content: center; font-size: 19px;
-         box-shadow: 0 2px 8px rgba(0,0,0,.55); }
+  .pin { font-size: 26px; line-height: 34px; text-align: center; text-shadow: 0 2px 6px rgba(0,0,0,.8); }
+  .pin-label { background: rgba(10, 18, 32, .85); color: #fff; border: 1px solid rgba(255,255,255,.35);
+               border-radius: 8px; padding: 1px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 </style>
 </head>
 <body>
 <div class="garland"></div>
+<canvas id="snow"></canvas>
 
 <!-- ЭКРАН ВЫБОРА РОЛИ -->
 <div class="screen active" id="scr-start">
-  <h1>Фото-геовикторина</h1>
+  <h1>🎄 Фото-геовикторина 🎄</h1>
   <p class="sub">Угадай, где сделано фото</p>
   <div class="card center">
     <p class="hint" style="margin-bottom:12px">Играется по сети: ведущий на большом экране, игроки — с телефонов</p>
     <p class="hint" style="margin-bottom:12px">Меньше очков — лучше! Очки = расстояние до цели в метрах.<br>Быстрый ответ уменьшает штраф (до ×0,6)</p>
-    <button class="btn" id="btn-host">Я ведущий</button>
-    <button class="btn secondary" id="btn-player">Я игрок</button>
+    <button class="btn" id="btn-host">🎅 Я ведущий</button>
+    <button class="btn secondary" id="btn-player">⛄ Я игрок</button>
   </div>
 </div>
 
@@ -93,7 +81,7 @@
     <div id="qr" style="margin:14px 0"></div>
     <p class="hint" id="join-link"></p>
     <h2>Игроки в комнате</h2>
-    <ul id="host-roster" style="list-style:none"></ul>
+    <ul id="host-roster"></ul>
     <button class="btn" id="btn-start-game" disabled>Начать игру</button>
     <p class="hint">Кнопка станет активной, когда подключится хотя бы один игрок</p>
   </div>
@@ -141,7 +129,7 @@
 
 <!-- ЭКРАН ИГРОКА: ПОДКЛЮЧЕНИЕ -->
 <div class="screen" id="scr-player-join">
-  <h1>Фото-геовикторина</h1>
+  <h1>🎄 Фото-геовикторина 🎄</h1>
   <div class="card center">
     <input id="join-code" placeholder="Код комнаты" maxlength="6" style="text-transform:uppercase;letter-spacing:4px">
     <input id="join-name" placeholder="Твоё имя">
@@ -169,7 +157,7 @@
   </div>
 </div>
 
-<!-- ЭКРАН ИГРОКА: РЕЗУЛЬТАТ РАУНДА (как у ведущего) -->
+<!-- ЭКРАН ИГРОКА: РЕЗУЛЬТАТ РАУНДА -->
 <div class="screen" id="scr-player-result">
   <h1 id="pr-title">Результаты раунда</h1>
   <div class="card center">
@@ -177,8 +165,8 @@
     <p class="hint" id="pr-place"></p>
     <p class="fast" id="pr-speed"></p>
   </div>
-  <div id="player-result-map" class="mini-map" style="height:340px"></div>
-  <div class="card"><table id="player-result-table"></table></div>
+  <div id="player-result-map" class="mini-map"></div>
+  <div class="card"><table id="player-results-table"></table></div>
   <p class="sub" id="pr-wait">Листаем дальше…</p>
 </div>
 
@@ -202,9 +190,10 @@ const PLACES = [
   { src: 'photosyk/vilgort.jpg',   lat: 61.625903, lng: 50.765515, name: 'Дом народных ремесел Зарань', note: 'Село за городом' }
 ];
 const ROUND_SECONDS = 60;
+const SKIP_PENALTY = 99999;
 
-// Новогодние персонажи для меток: раздаются по одному, без повторов
-const CHARS = ['🎅','🤶','⛄','🦌','🎁','❄️','🌟','🔔','🧦','🍬','🕯️','🥂','🧣','🛷','🍾','🎉'];
+// Новогодние персонажи — выдаются по одному из пула, без повторов
+const CHARACTERS = ['🎅','🤶','⛄','🦌','🎁','❄️','🌟','🔔','🧦','🍬','🕯️','🥂','🧣','🛷','🍾','🎉'];
 
 // ===== FIREBASE =====
 const firebaseConfig = {
@@ -258,46 +247,34 @@ function pointsFor(meters, sec) {
 }
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 function fmtM(m) { return m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(m) + ' м'; }
-function colorFor(name) {
-  const c = ['#ff5566','#ffcc00','#6fd08c','#5aa9ff','#ff9f43','#e056fd','#00d2d3','#f78fb3','#7bed9f','#70a1ff'];
-  let h = 0; for (const ch of (name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return c[h % c.length];
+
+// Цвет ободка/подписи по нику — постоянный для одного человека
+function nameColor(name) {
+  const cs = ['#ff5566','#6fd08c','#4da3ff','#ffcc00','#ff9d4d','#c586ff','#4dd8e6','#ff7ab8'];
+  let h = 0; for (const c of (name || '?')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return cs[h % cs.length];
 }
-// Метка-персонаж с подписью ника
-function charMarker(latlng, char, name) {
-  const icon = L.divIcon({
-    className: 'pin-wrap',
-    html: '<div class="pin" style="border-color:' + colorFor(name) + '">' + (char || '❄️') + '</div>',
-    iconSize: [36, 36], iconAnchor: [18, 18]
+
+// Иконка-персонаж для карты: эмодзи в кружке с цветным ободком и подписью ника
+function charIcon(char, name) {
+  const color = nameColor(name);
+  const label = '<div class="pin-label" style="border-color:' + color + ';color:' + color + '">' + esc(name || '') + '</div>';
+  return L.divIcon({
+    className: '',
+    html: '<div style="display:flex;flex-direction:column;align-items:center">' +
+          '<div class="pin" style="width:34px;height:34px;background:rgba(10,18,32,.85);border:2px solid ' + color +
+          ';border-radius:50%">' + (char || '📍') + '</div>' + label + '</div>',
+    iconSize: [60, 60], iconAnchor: [30, 17]
   });
-  return L.marker(latlng, { icon }).bindTooltip(name || '', { permanent: true, direction: 'top', offset: [0, -14] });
 }
-
-// ===== СНЕЖИНКИ =====
-(function makeSnow() {
-  const glyphs = ['❄', '❅', '❆', '•'];
-  for (let i = 0; i < 40; i++) {
-    const s = document.createElement('span');
-    s.className = 'snow';
-    s.textContent = glyphs[i % glyphs.length];
-    s.style.left = (Math.random() * 100) + 'vw';
-    s.style.fontSize = (10 + Math.random() * 16) + 'px';
-    s.style.opacity = (0.4 + Math.random() * 0.5).toFixed(2);
-    s.style.animationDuration = (6 + Math.random() * 9) + 's';
-    s.style.animationDelay = (-Math.random() * 12) + 's';
-    document.body.appendChild(s);
-  }
-})();
-
-// ===== ЛОКАЛЬНОЕ СОСТОЯНИЕ =====
-let role = null, room = null, roomRef = null, myId = null, myName = '', myChar = '';
-let places = PLACES.slice(0, 10);
-let hostUnsub = [], playerUnsub = [];
-let playerPick = null, playerMap = null;
-let currentRoundIdx = 0;
-let reviewIdx = 0;
-const MAPS = {};
-const SKIP_PENALTY = 99999;
+// Ёлочка — правильный ответ (везде одинаковая, без синих стандартных меток)
+function treeIcon() {
+  return L.divIcon({
+    className: '',
+    html: '<div class="pin" style="filter:drop-shadow(0 0 6px rgba(102,255,136,.9))">🎄</div>',
+    iconSize: [34, 34], iconAnchor: [17, 17]
+  });
+}
 
 function makeMap(el, onClick) {
   const m = L.map(el).setView([61.6688, 50.8364], 12);
@@ -309,38 +286,63 @@ function makeMap(el, onClick) {
   return m;
 }
 
-// Общая доска результатов: карта + таблица раунда + общий счёт (для ведущего и игрока)
-function drawRoundBoard(mapId, tableId, place, rows, totals) {
-  rows = (rows || []).slice().sort((x, y) => x.pts - y.pts);
-  let html = '';
-  if (rows.length) {
-    html += '<tr><th></th><th>Игрок</th><th>Расстояние</th><th>Очки</th></tr>';
-    rows.forEach((r, i) => {
-      html += '<tr><td>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '') +
-        '</td><td>' + (r.char || '❄️') + ' ' + esc(r.name) + '</td><td>' + fmtM(r.meters) +
-        '</td><td><b>' + r.pts + '</b></td></tr>';
-    });
-  } else {
-    html += '<tr><td>В этом раунде никто не ответил 😅</td></tr>';
-  }
-  if (totals) {
-    html += '<tr><th colspan="4">Общий счёт (меньше — лучше)</th></tr>';
-    totals.forEach((p, i) => {
-      html += '<tr><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td colspan="2">' + p.total + '</td></tr>';
-    });
-  }
-  $(tableId).innerHTML = html;
-
-  if (MAPS[mapId]) MAPS[mapId].remove();
-  const m = MAPS[mapId] = makeMap(mapId);
-  L.marker([place.lat, place.lng]).addTo(m).bindPopup('🎄 ' + esc(place.name));
+// Общая отрисовка обзора раунда: ёлочка + метки-персонажи игроков с линиями
+function drawRoundReview(m, place, rows) {
+  L.marker([place.lat, place.lng], { icon: treeIcon() }).addTo(m).bindPopup('✅ ' + esc(place.name));
   rows.forEach(r => {
-    charMarker([r.lat, r.lng], r.char, r.name).addTo(m);
-    const line = L.polyline([[place.lat, place.lng], [r.lat, r.lng]], { color: colorFor(r.name), dashArray: '6 8' }).addTo(m);
-    line.bindTooltip(fmtM(r.meters), { sticky: true });
+    const mk = L.marker([r.lat, r.lng], { icon: charIcon(r.char, r.name) }).addTo(m);
+    const line = L.polyline([[place.lat, place.lng], [r.lat, r.lng]], { color: '#ffcc00', dashArray: '6 8' }).addTo(m);
+    line.bindTooltip(fmtM(r.meters), { permanent: false, sticky: true });
   });
   m.setView([place.lat, place.lng], 13);
 }
+
+function resultsTableHtml(rows) {
+  return '<tr><th></th><th>Игрок</th><th>Расстояние</th><th>Очки</th></tr>' +
+    rows.map((r, i) => '<tr><td>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '') +
+      '</td><td>' + (r.char || '') + ' ' + esc(r.name) + '</td><td>' + fmtM(r.meters) +
+      '</td><td><b>' + r.pts + '</b></td></tr>').join('');
+}
+function totalsTableHtml(totals) {
+  return '<tr><th colspan="3">Общий счёт (меньше — лучше)</th></tr>' +
+    totals.map((p, i) => '<tr><td>' + (i + 1) + '</td><td>' + (p.char || '') + ' ' + esc(p.name) +
+      '</td><td><b>' + p.total + '</b></td></tr>').join('');
+}
+function sortTotals(playersObj) {
+  return Object.values(playersObj).map(p => ({ name: p.name, total: p.total || 0, char: p.char || '' }))
+    .sort((a, b) => a.total - b.total);
+}
+
+// ===== ЛОКАЛЬНОЕ СОСТОЯНИЕ =====
+let role = null, room = null, roomRef = null, myId = null, myName = '', myChar = '';
+let places = PLACES.slice(0, 10);
+let hostUnsub = [], playerUnsub = [];
+let playerPick = null, playerMap = null, playerPickMarker = null;
+let currentRoundIdx = 0;
+let reviewIdx = 0;
+let hostResultsMap = null, playerResultMap = null;
+
+// ===== СНЕЖИНКИ =====
+(function () {
+  const cv = document.getElementById('snow'), ctx = cv.getContext('2d');
+  let W, H;
+  function rs() { W = cv.width = innerWidth; H = cv.height = innerHeight; }
+  rs(); addEventListener('resize', rs);
+  const flakes = Array.from({ length: 60 }, () => ({
+    x: Math.random() * W, y: Math.random() * H,
+    r: 1 + Math.random() * 2.6, s: .4 + Math.random() * 1.2, d: Math.random() * 6.28
+  }));
+  (function tick() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    flakes.forEach(f => {
+      f.y += f.s; f.d += .01; f.x += Math.sin(f.d) * .4;
+      if (f.y > H) { f.y = -5; f.x = Math.random() * W; }
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
+    });
+    requestAnimationFrame(tick);
+  })();
+})();
 
 // ===== РОЛИ =====
 $('btn-host').onclick = async () => {
@@ -356,9 +358,10 @@ $('btn-host').onclick = async () => {
   new QRCode($('qr'), { text: link, width: 190, height: 190 });
   hostUnsub.push(roomRef.child('players').on('value', snap => {
     const players = snap.val() || {};
-    const names = Object.values(players).map(p => '<li>' + (p.char || '👤') + ' ' + esc(p.name) + '</li>');
-    $('host-roster').innerHTML = names.join('') || '<li class="hint">Пока никого — покажи QR-код залу</li>';
-    $('btn-start-game').disabled = Object.keys(players).length === 0;
+    const names = Object.values(players);
+    $('host-roster').innerHTML = names.map(p => '<li>' + (p.char || '👤') + ' ' + esc(p.name) + '</li>').join('')
+      || '<li class="hint">Пока никого — покажи QR-код залу</li>';
+    $('btn-start-game').disabled = names.length === 0;
   }));
 };
 $('btn-player').onclick = () => { role = 'player'; show('scr-player-join'); };
@@ -415,16 +418,20 @@ async function endRound(idx) {
     const meters = distKm({ lat: a.lat, lng: a.lng }, place) * 1000;
     const spent = Math.max(0, Math.min(ROUND_SECONDS, (a.ts - roundEnd + ROUND_SECONDS * 1000) / 1000));
     const pts = pointsFor(meters, spent);
-    const name = players[pid] ? players[pid].name : '???';
-    const char = players[pid] ? players[pid].char : '';
-    await roomRef.child('players/' + pid + '/answers/' + idx).set({ meters: Math.round(meters), points: pts, spent: Math.round(spent), lat: a.lat, lng: a.lng });
-    await roomRef.child('players/' + pid + '/total').set((players[pid].total || 0) + pts);
-    rows.push({ name, char, meters: Math.round(meters), pts, lat: a.lat, lng: a.lng, spent: Math.round(spent) });
+    const pl = players[pid] || {};
+    const name = pl.name || '???';
+    // Сохраняем и координаты догадки — они нужны для карты результатов
+    await roomRef.child('players/' + pid + '/answers/' + idx).set(
+      { meters: Math.round(meters), points: pts, spent: Math.round(spent), lat: a.lat, lng: a.lng });
+    await roomRef.child('players/' + pid + '/total').set((pl.total || 0) + pts);
+    rows.push({ name, meters: Math.round(meters), pts, lat: a.lat, lng: a.lng,
+                spent: Math.round(spent), char: pl.char || '📍' });
   }
   // Отсутствовавшие в раунде получают штраф
   for (const pid in players) {
     if (!answers[pid]) {
-      await roomRef.child('players/' + pid + '/answers/' + idx).set({ meters: SKIP_PENALTY, points: SKIP_PENALTY, spent: ROUND_SECONDS });
+      await roomRef.child('players/' + pid + '/answers/' + idx).set(
+        { meters: SKIP_PENALTY, points: SKIP_PENALTY, spent: ROUND_SECONDS });
       await roomRef.child('players/' + pid + '/total').set((players[pid].total || 0) + SKIP_PENALTY);
     }
   }
@@ -452,12 +459,17 @@ async function startReview(idx) {
   const rowsSnap = await roomRef.child('rounds/' + idx).get();
   const rows = rowsSnap.val() || [];
   const place = places[idx];
-  const t = (await roomRef.child('players').get()).val() || {};
-  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => a.total - b.total);
+  const playersObj = ((await roomRef.child('players').get()).val()) || {};
+  const totals = sortTotals(playersObj);
+
+  $('host-results-table').innerHTML = rows.length
+    ? resultsTableHtml(rows) + totalsTableHtml(totals)
+    : '<tr><td>В этом раунде никто не ответил 😅</td></tr>' + totalsTableHtml(totals);
 
   show('scr-host-results');
-  drawRoundBoard('host-results-map', 'host-results-table', place, rows, totals);
-
+  if (hostResultsMap) hostResultsMap.remove();
+  const m = hostResultsMap = makeMap('host-results-map');
+  drawRoundReview(m, place, rows);
   $('btn-next-review').textContent = (idx + 1 < places.length) ? 'Результаты следующего раунда' : 'Финальные итоги';
 }
 
@@ -465,18 +477,17 @@ $('btn-next-review').onclick = () => startReview(reviewIdx + 1);
 $('btn-skip-final').onclick = () => showFinal();
 
 async function showFinal() {
-  const t = (await roomRef.child('players').get()).val() || {};
-  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => a.total - b.total);
+  const t = ((await roomRef.child('players').get()).val()) || {};
+  const totals = sortTotals(t);
   const winner = totals[0];
   $('final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Очки (меньше — лучше)</th></tr>' +
     totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
-      '</td><td>' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
+      '</td><td>' + (p.char || '') + ' ' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
   if (winner) $('final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Победитель: <b>' + esc(winner.name) + '</b></td></tr>';
   await roomRef.child('state').set({ phase: 'final', round: places.length, roundEnd: 0 });
   show('scr-host-final');
-  if (MAPS['final-map']) MAPS['final-map'].remove();
-  const m = MAPS['final-map'] = makeMap('final-map');
-  places.forEach(p => L.marker([p.lat, p.lng]).addTo(m).bindPopup('📸 ' + esc(p.name)));
+  const m = makeMap('final-map');
+  places.forEach(p => L.marker([p.lat, p.lng], { icon: treeIcon() }).addTo(m).bindPopup('✅ ' + esc(p.name)));
   m.fitBounds(places.map(p => [p.lat, p.lng]));
 }
 $('btn-restart').onclick = () => location.reload();
@@ -496,20 +507,21 @@ $('btn-join').onclick = async () => {
   myId = localStorage.getItem('pid_' + code) || ('p' + Date.now().toString(36) + Math.floor(Math.random() * 1e4));
   localStorage.setItem('pid_' + code, myId);
 
-  // Уникальный персонаж: выдаём по счётчику в базе, повторов не бывает
-  const existing = (await roomRef.child('players/' + myId).get()).val();
-  if (existing && existing.char) {
+  // Персонаж: если уже закреплён за этим игроком — оставляем, иначе выдаём следующий свободный
+  const existing = ((await roomRef.child('players/' + myId).get()).val()) || {};
+  if (existing.char) {
     myChar = existing.char;
-    await roomRef.child('players/' + myId).update({ name: myName, total: 0 });
+    await roomRef.child('players/' + myId).update({ name: myName, total: 0, char: myChar });
   } else {
-    const res = await roomRef.child('charCount').transaction(v => (v || 0) + 1);
-    const n = (res.snapshot && res.snapshot.val()) || 1;
-    myChar = CHARS[(n - 1) % CHARS.length];
+    const cntRef = roomRef.child('charCounter');
+    const res = await cntRef.transaction(v => (v || 0) + 1);
+    const charIdx = (((res.snapshot && res.snapshot.val()) || 1) - 1) % CHARACTERS.length;
+    myChar = CHARACTERS[charIdx];
     await roomRef.child('players/' + myId).update({ name: myName, total: 0, char: myChar });
   }
 
   show('scr-player-wait');
-  $('pw-welcome').textContent = (myChar || '') + ' Привет, ' + myName + '!';
+  $('pw-welcome').textContent = myChar + ' Привет, ' + myName + '!';
   $('pw-status').textContent = 'Ведущий готовит игру…';
   playerUnsub.push(roomRef.child('state').on('value', snap => {
     const s = snap.val() || {};
@@ -532,11 +544,10 @@ async function showPlayerQuestion(idx) {
   if (!playerMap) {
     playerMap = makeMap('player-map', ll => {
       playerPick = ll;
-      if (window._pm) playerMap.removeLayer(window._pm);
-      window._pm = charMarker(ll, myChar, myName + ' (ты)').addTo(playerMap);
+      if (playerPickMarker) playerMap.removeLayer(playerPickMarker);
+      playerPickMarker = L.marker(ll, { icon: charIcon(myChar, myName) }).addTo(playerMap);
     });
-  }
-  else setTimeout(() => playerMap.invalidateSize(), 200);
+  } else setTimeout(() => playerMap.invalidateSize(), 200);
   clearInterval(window._pt);
   window._pt = setInterval(async () => {
     const re = (await roomRef.child('state/roundEnd').get()).val() || 0;
@@ -557,41 +568,45 @@ $('btn-answer').onclick = async () => {
   $('player-answer-status').textContent = '✅ Ответ принят! Ждём остальных…';
 };
 
-// Результат раунда: та же доска, что у ведущего, плюс личная строчка игрока
+// Результат раунда: та же карта и таблицы, что у ведущего + личная строчка
 async function showPlayerResult(idx) {
   clearInterval(window._pt);
   const p = places[idx];
-  if (!p) return;
-  const a = (await roomRef.child('players/' + myId + '/answers/' + idx).get()).val();
+  const a = ((await roomRef.child('players/' + myId + '/answers/' + idx).get()).val()) || null;
+  $('pr-title').textContent = 'Раунд ' + (idx + 1) + ' — результаты';
   const rowsSnap = await roomRef.child('rounds/' + idx).get();
   const rows = rowsSnap.val() || [];
-  const t = (await roomRef.child('players').get()).val() || {};
-  const totals = Object.values(t).map(x => ({ name: x.name, total: x.total || 0 })).sort((u, v) => u.total - v.total);
+  const playersObj = ((await roomRef.child('players').get()).val()) || {};
+  const totals = sortTotals(playersObj);
 
-  $('pr-title').textContent = 'Раунд ' + (idx + 1) + ' — результаты';
-  if (a && a.meters < SKIP_PENALTY) {
-    $('pr-line').innerHTML = 'Твой результат: <b>' + a.points + '</b> очков';
+  if (p && a && a.meters < SKIP_PENALTY) {
+    $('pr-line').innerHTML = myChar + ' Твой результат: <b>' + a.points + '</b> очков';
     $('pr-place').textContent = 'Это было: ' + p.name + '. ' + p.note + ' Расстояние: ' + fmtM(a.meters) + '.';
-    $('pr-speed').textContent = '⌛ Ответил за ' + a.spent + ' сек — штраф уменьшен до ' + (60 + Math.round(40 * Math.min(a.spent, ROUND_SECONDS) / ROUND_SECONDS)) + '% дистанции';
-  } else {
+    $('pr-speed').textContent = '⌛ Ответил за ' + a.spent + ' сек — штраф уменьшен до ' +
+      Math.round(100 * (0.6 + 0.4 * Math.min(a.spent, ROUND_SECONDS) / ROUND_SECONDS)) + '% дистанции';
+  } else if (p) {
     $('pr-line').textContent = 'Ты не успел ответить в этом раунде 😔 Штраф: ' + SKIP_PENALTY + ' очков';
     $('pr-place').textContent = 'Это было: ' + p.name;
     $('pr-speed').textContent = '';
   }
+  $('player-results-table').innerHTML = (rows.length ? resultsTableHtml(rows) : '<tr><td>В этом раунде никто не ответил 😅</td></tr>') + totalsTableHtml(totals);
+
   show('scr-player-result');
-  drawRoundBoard('player-result-map', 'player-result-table', p, rows, totals);
+  if (playerResultMap) playerResultMap.remove();
+  const m = playerResultMap = makeMap('player-result-map');
+  drawRoundReview(m, p, rows);
 }
 
 async function showPlayerFinal() {
   clearInterval(window._pt);
-  const t = (await roomRef.child('players').get()).val() || {};
-  const totals = Object.values(t).map(p => ({ name: p.name, total: p.total || 0 })).sort((a, b) => a.total - b.total);
+  const t = ((await roomRef.child('players').get()).val()) || {};
+  const totals = sortTotals(t);
   const winner = totals[0];
   $('player-final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Очки</th></tr>' +
     totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
-      '</td><td>' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
+      '</td><td>' + (p.char || '') + ' ' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
   if (winner && winner.name === myName) {
-    $('player-final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Ты победил!</td></tr>';
+    $('player-final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Ты победил! 🎄</td></tr>';
   }
   show('scr-player-final');
 }
