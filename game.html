@@ -84,6 +84,7 @@
     <ul id="host-roster"></ul>
     <button class="btn" id="btn-start-game" disabled>Начать игру</button>
     <p class="hint">Кнопка станет активной, когда подключится хотя бы один игрок</p>
+    <button class="btn secondary" id="btn-quiz-lobby">🎄 Перейти к квизу</button>
   </div>
 </div>
 
@@ -105,6 +106,7 @@
   <div class="card center">
     <p class="hint" style="margin-bottom:10px">Игроки сейчас ждут следующего раунда</p>
     <button class="btn" id="btn-next-round">Следующий раунд</button>
+    <button class="btn secondary" id="btn-quiz-between">🎄 Перейти к квизу</button>
   </div>
 </div>
 
@@ -123,8 +125,57 @@
 <div class="screen" id="scr-host-final">
   <h1>Игра окончена!</h1>
   <div class="card"><table id="final-table"></table></div>
+  <div class="card" id="host-quiz-box" style="display:none"><div id="host-quiz-table"></div></div>
   <div id="final-map" class="mini-map" style="height:340px"></div>
   <div class="center"><button class="btn secondary" id="btn-restart">Новая игра</button></div>
+</div>
+
+
+<!-- ЭКРАН ВЕДУЩЕГО: КВИЗ -->
+<div class="screen" id="scr-host-quiz">
+  <h1 id="hqz-title">🎄 Квиз</h1>
+  <div class="card center">
+    <p class="hint">Блок: <b id="hqz-block"></b> · Вопрос <b id="hqz-num"></b></p>
+    <p class="hint" id="hqz-type" style="margin-bottom:8px"></p>
+    <div>
+      <button class="btn" id="btn-quiz-open">Показать вопрос игрокам</button>
+      <button class="btn secondary" id="btn-quiz-close">Закрыть приём ответов</button>
+    </div>
+    <div id="hqz-tf" style="display:none">
+      <p style="margin:8px 0 4px">Верный ответ:</p>
+      <button class="btn secondary" id="btn-tf-true">✔ Правда</button>
+      <button class="btn secondary" id="btn-tf-false">✘ Ложь</button>
+      <p class="hint" id="hqz-tf-pick"></p>
+    </div>
+  </div>
+  <div class="card">
+    <div id="hqz-answers"></div>
+    <div class="center" style="margin-top:10px">
+      <button class="btn secondary" id="btn-quiz-refresh">Обновить список ответов</button>
+    </div>
+  </div>
+  <div class="center">
+    <button class="btn secondary" id="btn-quiz-prev">← Предыдущий</button>
+    <button class="btn secondary" id="btn-quiz-next">Следующий →</button>
+    <button class="btn" id="btn-quiz-back">Вернуться к игре</button>
+  </div>
+</div>
+
+<!-- ЭКРАН ИГРОКА: КВИЗ -->
+<div class="screen" id="scr-player-quiz">
+  <div class="card center">
+    <h2 id="pq-title">Квиз</h2>
+    <p class="hint" style="margin-bottom:8px">Отвечай, не выкрикивай — балл за правильный ответ!</p>
+    <div id="pq-tf" style="display:none">
+      <button class="btn" id="pq-true">✔ Правда</button>
+      <button class="btn secondary" id="pq-false">✘ Ложь</button>
+    </div>
+    <div id="pq-text" style="display:none">
+      <input id="pq-input" placeholder="Твой ответ" autocomplete="off">
+      <button class="btn" id="pq-send">Ответить</button>
+    </div>
+    <p class="hint" id="pq-status"></p>
+  </div>
 </div>
 
 <!-- ЭКРАН ИГРОКА: ПОДКЛЮЧЕНИЕ -->
@@ -174,6 +225,7 @@
 <div class="screen" id="scr-player-final">
   <h1>Игра окончена!</h1>
   <div class="card"><table id="player-final-table"></table></div>
+  <div class="card" id="player-quiz-box" style="display:none"><div id="player-quiz-table"></div></div>
 </div>
 
 <script>
@@ -484,6 +536,7 @@ async function showFinal() {
     totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
       '</td><td>' + (p.char || '') + ' ' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
   if (winner) $('final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Победитель: <b>' + esc(winner.name) + '</b></td></tr>';
+  await fillQuizTotals('host-quiz-table', 'host-quiz-box');
   await roomRef.child('state').set({ phase: 'final', round: places.length, roundEnd: 0 });
   show('scr-host-final');
   const m = makeMap('final-map');
@@ -531,6 +584,7 @@ $('btn-join').onclick = async () => {
     else if (s.phase === 'final') showPlayerFinal();
     else { $('pw-status').textContent = 'Ведущий готовит игру…'; show('scr-player-wait'); }
   }));
+  watchQuiz();
 };
 
 async function showPlayerQuestion(idx) {
@@ -608,7 +662,215 @@ async function showPlayerFinal() {
   if (winner && winner.name === myName) {
     $('player-final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Ты победил! 🎄</td></tr>';
   }
+  await fillQuizTotals('player-quiz-table', 'player-quiz-box');
   show('scr-player-final');
+}
+
+// ===== КВИЗ: правда/ложь и свободные ответы =====
+const QUIZ_BLOCKS = [
+  { name: 'Новый год',      type: 'tf',   count: 7 },
+  { name: 'Общая эрудиция', type: 'text', count: 7 },
+  { name: 'Угадай фильм',   type: 'text', count: 7 },
+  { name: 'Угадай музыку',  type: 'text', count: 6 }
+];
+const QUIZ_OFFSETS = [0, 7, 14, 21];
+const QUIZ_TOTAL = 27;
+let quizBlock = 0, quizQ = 1, quizReturn = 'scr-host-lobby', quizAnswered = false;
+
+function linearOf(b, q) { return QUIZ_OFFSETS[b] + q - 1; }
+function fromLinear(n) {
+  let bi = 0;
+  for (let i = 0; i < QUIZ_OFFSETS.length; i++) if (n >= QUIZ_OFFSETS[i]) bi = i;
+  return { block: bi, q: n - QUIZ_OFFSETS[bi] + 1 };
+}
+function quizPath() { return 'quizAnswers/' + quizBlock + '/' + quizQ; }
+
+// --- Ведущий ---
+function openQuizHost(fromScreen) {
+  quizReturn = fromScreen;
+  roomRef.child('quizState').get().then(s => {
+    const st = s.val() || {};
+    quizBlock = st.block || 0;
+    quizQ = st.q || 1;
+    renderQuizHost().then(() => show('scr-host-quiz'));
+  });
+}
+$('btn-quiz-lobby').onclick = () => openQuizHost('scr-host-lobby');
+$('btn-quiz-between').onclick = () => openQuizHost('scr-host-between');
+
+$('btn-quiz-open').onclick = async () => {
+  await roomRef.child('quizState').set({ block: quizBlock, q: quizQ, accept: true });
+  renderQuizHost();
+};
+$('btn-quiz-close').onclick = async () => {
+  await roomRef.child('quizState/accept').set(false);
+  const b = QUIZ_BLOCKS[quizBlock];
+  if (b.type === 'tf') {
+    const correct = (await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).get()).val();
+    if (correct) {
+      const ans = ((await roomRef.child(quizPath()).get()).val()) || {};
+      for (const pid in ans) {
+        if ((ans[pid].v || '').toUpperCase() === correct) {
+          const scored = await roomRef.child(quizPath() + '/' + pid + '/scored').get();
+          if (!scored.val()) {
+            await roomRef.child(quizPath() + '/' + pid + '/scored').set(true);
+            await roomRef.child('quizScores/' + quizBlock + '/' + pid).transaction(v => (v || 0) + 1);
+          }
+        }
+      }
+    }
+  }
+  renderQuizHost();
+};
+$('btn-tf-true').onclick = async () => { await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).set('П'); renderQuizHost(); };
+$('btn-tf-false').onclick = async () => { await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).set('Л'); renderQuizHost(); };
+$('btn-quiz-refresh').onclick = () => renderQuizHost();
+
+async function navQuiz(step) {
+  const n = linearOf(quizBlock, quizQ) + step;
+  if (n < 0 || n >= QUIZ_TOTAL) return;
+  const p = fromLinear(n);
+  quizBlock = p.block; quizQ = p.q;
+  await roomRef.child('quizState').set({ block: quizBlock, q: quizQ, accept: false });
+  renderQuizHost();
+}
+$('btn-quiz-prev').onclick = () => navQuiz(-1);
+$('btn-quiz-next').onclick = () => navQuiz(1);
+$('btn-quiz-back').onclick = () => show(quizReturn);
+
+async function renderQuizHost() {
+  const b = QUIZ_BLOCKS[quizBlock];
+  $('hqz-title').textContent = '🎄 Квиз: ' + b.name;
+  $('hqz-block').textContent = b.name;
+  $('hqz-num').textContent = quizQ + ' из ' + b.count;
+  $('hqz-type').textContent = b.type === 'tf'
+    ? 'Игроки выбирают «Правда» или «Ложь» — проверка автоматическая'
+    : 'Игроки вписывают ответ — отметь верные кнопкой «Засчитать»';
+  $('hqz-tf').style.display = b.type === 'tf' ? 'block' : 'none';
+  const correct = (await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).get()).val();
+  $('hqz-tf-pick').textContent = correct
+    ? 'Отмечен верный ответ: ' + (correct === 'П' ? 'Правда' : 'Ложь')
+    : 'Верный ответ пока не отмечен';
+  const st = (await roomRef.child('quizState').get()).val() || {};
+  $('btn-quiz-open').disabled = st.accept === true;
+  $('btn-quiz-close').disabled = st.accept !== true;
+
+  const ans = ((await roomRef.child(quizPath()).get()).val()) || {};
+  const entries = Object.entries(ans);
+  let html;
+  if (!entries.length) html = '<p class="hint">Ответов пока нет</p>';
+  else {
+    html = '<table><tr><th>Игрок</th><th>Ответ</th><th></th></tr>';
+    html += entries.map(([pid, a]) => {
+      let tail = '';
+      if (b.type === 'tf') tail = a.v === 'П' ? ' (Правда)' : a.v === 'Л' ? ' (Ложь)' : '';
+      let mark = '', btn = '';
+      if (b.type === 'tf') {
+        if (correct) mark = (a.v || '').toUpperCase() === correct ? '✅' : '❌';
+      } else {
+        btn = a.scored
+          ? '<span class="status">✓ Засчитан</span>'
+          : '<button class="btn secondary" data-scorepid="' + pid + '">Засчитать</button>';
+      }
+      return '<tr><td>' + esc(a.name || '???') + '</td><td>' + esc(String(a.v || '')) + tail + '</td><td>' + mark + btn + '</td></tr>';
+    }).join('');
+    html += '</table>';
+  }
+  $('hqz-answers').innerHTML = html;
+
+  const lin = linearOf(quizBlock, quizQ);
+  $('btn-quiz-prev').disabled = lin <= 0;
+  $('btn-quiz-next').disabled = lin >= QUIZ_TOTAL - 1;
+}
+
+$('hqz-answers').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-scorepid]');
+  if (!btn) return;
+  const pid = btn.getAttribute('data-scorepid');
+  const scored = await roomRef.child(quizPath() + '/' + pid + '/scored').get();
+  if (scored.val()) return;
+  await roomRef.child(quizPath() + '/' + pid + '/scored').set(true);
+  await roomRef.child('quizScores/' + quizBlock + '/' + pid).transaction(v => (v || 0) + 1);
+  renderQuizHost();
+});
+
+// --- Игрок ---
+function disableQuizInputs() {
+  $('pq-true').disabled = quizAnswered;
+  $('pq-false').disabled = quizAnswered;
+  $('pq-send').disabled = quizAnswered;
+  $('pq-input').disabled = quizAnswered;
+}
+async function showPlayerQuiz(qs) {
+  const b = QUIZ_BLOCKS[qs.block];
+  $('pq-title').textContent = '🎄 ' + b.name + ' — вопрос ' + qs.q;
+  const tf = b.type === 'tf';
+  $('pq-tf').style.display = tf ? 'block' : 'none';
+  $('pq-text').style.display = tf ? 'none' : 'block';
+  $('pq-status').textContent = '';
+  quizAnswered = false;
+  const mine = ((await roomRef.child('quizAnswers/' + qs.block + '/' + qs.q + '/' + myId).get()).val());
+  if (mine) {
+    quizAnswered = true;
+    $('pq-status').textContent = '✅ Твой ответ принят. Ждём остальных…';
+  }
+  disableQuizInputs();
+  show('scr-player-quiz');
+}
+async function sendQuizAnswer(v) {
+  const qs = (await roomRef.child('quizState').get()).val() || {};
+  if (!qs.accept) { $('pq-status').textContent = 'Приём ответов закрыт'; return; }
+  await roomRef.child('quizAnswers/' + qs.block + '/' + qs.q + '/' + myId).set({ v: v, name: myName, ts: Date.now() });
+  quizAnswered = true;
+  disableQuizInputs();
+  $('pq-status').textContent = '✅ Ответ принят! Ждём остальных…';
+}
+$('pq-true').onclick = () => sendQuizAnswer('П');
+$('pq-false').onclick = () => sendQuizAnswer('Л');
+$('pq-send').onclick = () => {
+  const v = $('pq-input').value.trim();
+  if (!v) { $('pq-status').textContent = 'Напиши ответ!'; return; }
+  sendQuizAnswer(v);
+  $('pq-input').value = '';
+};
+$('pq-input').addEventListener('keydown', e => { if (e.key === 'Enter') $('pq-send').click(); });
+
+// Игрок следит за состоянием квиза
+function watchQuiz() {
+  roomRef.child('quizState').on('value', snap => {
+    const qs = snap.val();
+    if (qs && qs.accept) showPlayerQuiz(qs);
+    else if ($('scr-player-quiz').classList.contains('active')) {
+      $('pw-status').textContent = 'Ведущий закрыл вопрос…';
+      show('scr-player-wait');
+    }
+  });
+}
+
+// Итоги квиза — отдельной таблицей на финальном экране
+async function fillQuizTotals(elId, boxId) {
+  const players = ((await roomRef.child('players').get()).val()) || {};
+  const box = $(boxId);
+  if (!box) return;
+  const scores = [];
+  let any = false;
+  for (let b = 0; b < QUIZ_BLOCKS.length; b++) {
+    const s = ((await roomRef.child('quizScores/' + b).get()).val()) || {};
+    scores.push(s);
+    if (Object.keys(s).length) any = true;
+  }
+  if (!any) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const rows = Object.entries(players).map(([pid, p]) => {
+    const per = scores.map(s => s[pid] || 0);
+    return { name: p.name, char: p.char || '', per: per, total: per.reduce((a, c) => a + c, 0) };
+  }).sort((a, b) => b.total - a.total);
+  let html = '<h2>🎄 Итоги квиза</h2><table><tr><th>Игрок</th>' +
+    QUIZ_BLOCKS.map(b => '<th>' + b.name + '</th>').join('') + '<th>Всего</th></tr>';
+  html += rows.map(r => '<tr><td>' + r.char + ' ' + esc(r.name) + '</td>' +
+    r.per.map(v => '<td>' + v + '</td>').join('') + '<td><b>' + r.total + '</b></td></tr>').join('');
+  html += '</table>';
+  $(elId).innerHTML = html;
 }
 </script>
 </body>
