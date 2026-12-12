@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Фото-геовикторина 🎄</title>
+<title>Новогодняя игра 🎄 квиз + геовикторина</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -62,11 +62,13 @@
 
 <!-- ЭКРАН ВЫБОРА РОЛИ -->
 <div class="screen active" id="scr-start">
-  <h1>🎄 Фото-геовикторина 🎄</h1>
-  <p class="sub">Угадай, где сделано фото</p>
+  <h1>🎄 Новогодняя игра 🎄</h1>
+  <p class="sub">Квиз-игра + геовикторина по фото</p>
   <div class="card center">
     <p class="hint" style="margin-bottom:12px">Играется по сети: ведущий на большом экране, игроки — с телефонов</p>
-    <p class="hint" style="margin-bottom:12px">Меньше очков — лучше! Очки = расстояние до цели в метрах.<br>Быстрый ответ уменьшает штраф (до ×0,6)</p>
+    <p class="hint" style="margin-bottom:12px">Сначала квиз из 4 блоков, затем геовикторина по фото.<br>
+      Гео-баллы: попал в 10 м — 10 баллов, в 50 м — 5, в 100 м — 2, дальше — 0.<br>
+      Быстрый ответ даёт бонус до ×1,5. Квиз: 1 балл за верный ответ. <b>Больше очков — лучше!</b></p>
     <button class="btn" id="btn-host">🎅 Я ведущий</button>
     <button class="btn secondary" id="btn-player">⛄ Я игрок</button>
   </div>
@@ -83,12 +85,11 @@
     <h2>Игроки в комнате</h2>
     <ul id="host-roster"></ul>
     <button class="btn" id="btn-start-game" disabled>Начать игру</button>
-    <p class="hint">Кнопка станет активной, когда подключится хотя бы один игрок</p>
-    <button class="btn secondary" id="btn-quiz-lobby">🎄 Перейти к квизу</button>
+    <p class="hint">Одна кнопка запускает всё: квиз (4 блока), затем геовикторину</p>
   </div>
 </div>
 
-<!-- ЭКРАН ВЕДУЩЕГО: ВОПРОС -->
+<!-- ЭКРАН ВЕДУЩЕГО: ВОПРОС ГЕОВИКТОРИНЫ -->
 <div class="screen" id="scr-host-question">
   <h1 id="hq-title">Раунд 1</h1>
   <div id="photo-box-host" style="text-align:center;max-width:640px;margin:10px auto">
@@ -106,7 +107,6 @@
   <div class="card center">
     <p class="hint" style="margin-bottom:10px">Игроки сейчас ждут следующего раунда</p>
     <button class="btn" id="btn-next-round">Следующий раунд</button>
-    <button class="btn secondary" id="btn-quiz-between">🎄 Перейти к квизу</button>
   </div>
 </div>
 
@@ -129,7 +129,6 @@
   <div id="final-map" class="mini-map" style="height:340px"></div>
   <div class="center"><button class="btn secondary" id="btn-restart">Новая игра</button></div>
 </div>
-
 
 <!-- ЭКРАН ВЕДУЩЕГО: КВИЗ -->
 <div class="screen" id="scr-host-quiz">
@@ -158,7 +157,7 @@
   <div class="center">
     <button class="btn secondary" id="btn-quiz-prev">← Предыдущий</button>
     <button class="btn secondary" id="btn-quiz-next">Следующий →</button>
-    <button class="btn" id="btn-quiz-back">Вернуться к игре</button>
+    <button class="btn" id="btn-quiz-to-geo" style="display:none">🗺️ Начать геовикторину</button>
   </div>
 </div>
 
@@ -182,7 +181,7 @@
 
 <!-- ЭКРАН ИГРОКА: ПОДКЛЮЧЕНИЕ -->
 <div class="screen" id="scr-player-join">
-  <h1>🎄 Фото-геовикторина 🎄</h1>
+  <h1>🎄 Новогодняя игра 🎄</h1>
   <div class="card center">
     <input id="join-code" placeholder="Код комнаты" maxlength="6" style="text-transform:uppercase;letter-spacing:4px">
     <input id="join-name" placeholder="Твоё имя">
@@ -244,7 +243,6 @@ const PLACES = [
   { src: 'photosyk/vilgort.jpg',   lat: 61.625903, lng: 50.765515, name: 'Дом народных ремесел Зарань', note: 'Село за городом' }
 ];
 const ROUND_SECONDS = 60;
-const SKIP_PENALTY = 99999;
 const QUIZ_SECONDS = 60; // время на один вопрос квиза
 
 // Новогодние персонажи — выдаются по одному из пула, без повторов
@@ -294,14 +292,25 @@ function distKm(a, b) {
   const h = Math.sin(dLat/2)**2 + Math.cos(a.lat*d) * Math.cos(b.lat*d) * Math.sin(dLng/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-// Скоростной коэффициент: мгновенный ответ = ×0,6, ответ в последний момент = ×1,0
-function pointsFor(meters, sec) {
+// ===== НОВАЯ СИСТЕМА БАЛЛОВ ГЕОВИКТОРИНЫ (больше — лучше) =====
+// Ярусы: <=10 м -> 10 баллов, <=50 м -> 5, <=100 м -> 2, дальше -> 0
+// Множитель скорости: мгновенный ответ x1,5, ответ через 60 сек x1,0
+function geoBase(m) {
+  if (m <= 10) return 10;
+  if (m <= 50) return 5;
+  if (m <= 100) return 2;
+  return 0;
+}
+function speedMult(sec) {
   const t = Math.max(0, Math.min(sec, ROUND_SECONDS));
-  const k = 0.6 + 0.4 * (t / ROUND_SECONDS);
-  return Math.round(meters * k);
+  return 1.5 - 0.5 * (t / ROUND_SECONDS);
+}
+function pointsFor(meters, sec) {
+  return Math.max(0, Math.round(geoBase(meters) * speedMult(sec)));
 }
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 function fmtM(m) { return m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(m) + ' м'; }
+function fmtMult(k) { return '×' + k.toFixed(2).replace('.', ','); }
 
 // Цвет ободка/подписи по нику — постоянный для одного человека
 function nameColor(name) {
@@ -345,27 +354,51 @@ function makeMap(el, onClick) {
 function drawRoundReview(m, place, rows) {
   L.marker([place.lat, place.lng], { icon: treeIcon() }).addTo(m).bindPopup('✅ ' + esc(place.name));
   rows.forEach(r => {
+    if (r.lat == null || r.lng == null) return; // пропустившие раунд — без метки
     const mk = L.marker([r.lat, r.lng], { icon: charIcon(r.char, r.name) }).addTo(m);
     const line = L.polyline([[place.lat, place.lng], [r.lat, r.lng]], { color: '#ffcc00', dashArray: '6 8' }).addTo(m);
-    line.bindTooltip(fmtM(r.meters), { permanent: false, sticky: true });
+    line.bindTooltip(r.meters == null ? '' : fmtM(r.meters), { permanent: false, sticky: true });
   });
   m.setView([place.lat, place.lng], 13);
 }
 
 function resultsTableHtml(rows) {
-  return '<tr><th></th><th>Игрок</th><th>Расстояние</th><th>Очки</th></tr>' +
+  return '<tr><th></th><th>Игрок</th><th>Расстояние</th><th>Баллы</th></tr>' +
     rows.map((r, i) => '<tr><td>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '') +
-      '</td><td>' + (r.char || '') + ' ' + esc(r.name) + '</td><td>' + fmtM(r.meters) +
+      '</td><td>' + (r.char || '') + ' ' + esc(r.name) + '</td><td>' + (r.meters == null ? '—' : fmtM(r.meters)) +
       '</td><td><b>' + r.pts + '</b></td></tr>').join('');
 }
 function totalsTableHtml(totals) {
-  return '<tr><th colspan="3">Общий счёт (меньше — лучше)</th></tr>' +
+  return '<tr><th colspan="3">Счёт геовикторины (больше — лучше)</th></tr>' +
     totals.map((p, i) => '<tr><td>' + (i + 1) + '</td><td>' + (p.char || '') + ' ' + esc(p.name) +
       '</td><td><b>' + p.total + '</b></td></tr>').join('');
 }
 function sortTotals(playersObj) {
   return Object.values(playersObj).map(p => ({ name: p.name, total: p.total || 0, char: p.char || '' }))
-    .sort((a, b) => a.total - b.total);
+    .sort((a, b) => b.total - a.total);
+}
+// Общий итог: гео-баллы + баллы квиза, одна таблица
+function combinedTableHtml(rows) {
+  let html = '<tr><th colspan="5">Общий счёт: геовикторина + квиз (больше — лучше)</th></tr>';
+  html += '<tr><th>Место</th><th>Игрок</th><th>Гео</th><th>Квиз</th><th>Итог</th></tr>';
+  rows.forEach((p, i) => {
+    html += '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
+      '</td><td>' + (p.char || '') + ' ' + esc(p.name) + '</td><td>' + p.geo + '</td><td>' + p.quiz +
+      '</td><td><b>' + p.total + '</b></td></tr>';
+  });
+  return html;
+}
+async function combinedTotals() {
+  const playersObj = ((await roomRef.child('players').get()).val()) || {};
+  const scores = [];
+  for (let b = 0; b < QUIZ_BLOCKS.length; b++) {
+    scores.push(((await roomRef.child('quizScores/' + b).get()).val()) || {});
+  }
+  return Object.entries(playersObj).map(([pid, p]) => {
+    const geo = p.total || 0;
+    const quiz = scores.reduce((a, s) => a + (s[pid] || 0), 0);
+    return { name: p.name, char: p.char || '', geo: geo, quiz: quiz, total: geo + quiz };
+  }).sort((a, b) => b.total - a.total);
 }
 
 // ===== ЛОКАЛЬНОЕ СОСТОЯНИЕ =====
@@ -428,8 +461,13 @@ if (urlRoom) {
   role = 'player'; show('scr-player-join');
 }
 
-// ===== ВЕДУЩИЙ =====
-$('btn-start-game').onclick = () => startRound(0);
+// ===== ВЕДУЩИЙ: СТАРТ ИГРЫ (квиз -> геовикторина) =====
+$('btn-start-game').onclick = async () => {
+  quizBlock = 0; quizQ = 1;
+  await roomRef.child('quizState').set({ block: 0, q: 1, accept: false });
+  await roomRef.child('state').set({ phase: 'quizwait', round: 0, roundEnd: 0 });
+  renderQuizHost().then(() => show('scr-host-quiz'));
+};
 
 function startRound(idx) {
   const p = places[idx];
@@ -482,15 +520,16 @@ async function endRound(idx) {
     rows.push({ name, meters: Math.round(meters), pts, lat: a.lat, lng: a.lng,
                 spent: Math.round(spent), char: pl.char || '📍' });
   }
-  // Отсутствовавшие в раунде получают штраф
+  // Не ответившие получают 0 баллов (без штрафа)
   for (const pid in players) {
     if (!answers[pid]) {
       await roomRef.child('players/' + pid + '/answers/' + idx).set(
-        { meters: SKIP_PENALTY, points: SKIP_PENALTY, spent: ROUND_SECONDS });
-      await roomRef.child('players/' + pid + '/total').set((players[pid].total || 0) + SKIP_PENALTY);
+        { skipped: true, meters: null, points: 0, spent: ROUND_SECONDS });
+      rows.push({ name: players[pid].name || '???', meters: null, pts: 0,
+                  spent: ROUND_SECONDS, char: players[pid].char || '📍' });
     }
   }
-  rows.sort((x, y) => x.pts - y.pts);
+  rows.sort((x, y) => y.pts - x.pts);
   await roomRef.child('rounds/' + idx).set(rows);
 
   if (idx + 1 < places.length) {
@@ -532,13 +571,10 @@ $('btn-next-review').onclick = () => startReview(reviewIdx + 1);
 $('btn-skip-final').onclick = () => showFinal();
 
 async function showFinal() {
-  const t = ((await roomRef.child('players').get()).val()) || {};
-  const totals = sortTotals(t);
-  const winner = totals[0];
-  $('final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Очки (меньше — лучше)</th></tr>' +
-    totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
-      '</td><td>' + (p.char || '') + ' ' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
-  if (winner) $('final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Победитель: <b>' + esc(winner.name) + '</b></td></tr>';
+  const rows = await combinedTotals();
+  const winner = rows[0];
+  $('final-table').innerHTML = combinedTableHtml(rows) +
+    (winner ? '<tr><td colspan="5" style="text-align:center;font-size:20px">🏆 Чемпион игры: <b>' + esc(winner.name) + '</b></td></tr>' : '');
   await fillQuizTotals('host-quiz-table', 'host-quiz-box');
   await roomRef.child('state').set({ phase: 'final', round: places.length, roundEnd: 0 });
   show('scr-host-final');
@@ -582,6 +618,7 @@ $('btn-join').onclick = async () => {
   playerUnsub.push(roomRef.child('state').on('value', snap => {
     const s = snap.val() || {};
     if (s.phase === 'question') showPlayerQuestion(s.round);
+    else if (s.phase === 'quizwait') { $('pw-status').textContent = 'Квиз идёт — ждём вопрос…'; show('scr-player-wait'); }
     else if (s.phase === 'between') { $('pw-status').textContent = 'Раунд завершён! Ведущий готовит следующий…'; show('scr-player-wait'); }
     else if (s.phase === 'review') showPlayerResult(s.round);
     else if (s.phase === 'final') showPlayerFinal();
@@ -636,13 +673,12 @@ async function showPlayerResult(idx) {
   const playersObj = ((await roomRef.child('players').get()).val()) || {};
   const totals = sortTotals(playersObj);
 
-  if (p && a && a.meters < SKIP_PENALTY) {
-    $('pr-line').innerHTML = myChar + ' Твой результат: <b>' + a.points + '</b> очков';
+  if (p && a && !a.skipped) {
+    $('pr-line').innerHTML = myChar + ' Твой результат: <b>' + a.points + '</b> баллов';
     $('pr-place').textContent = 'Это было: ' + p.name + '. ' + p.note + ' Расстояние: ' + fmtM(a.meters) + '.';
-    $('pr-speed').textContent = '⌛ Ответил за ' + a.spent + ' сек — штраф уменьшен до ' +
-      Math.round(100 * (0.6 + 0.4 * Math.min(a.spent, ROUND_SECONDS) / ROUND_SECONDS)) + '% дистанции';
+    $('pr-speed').textContent = '⌛ Ответил за ' + a.spent + ' сек — множитель скорости ' + fmtMult(speedMult(a.spent));
   } else if (p) {
-    $('pr-line').textContent = 'Ты не успел ответить в этом раунде 😔 Штраф: ' + SKIP_PENALTY + ' очков';
+    $('pr-line').textContent = 'Ты не успел ответить в этом раунде 😔 0 баллов';
     $('pr-place').textContent = 'Это было: ' + p.name;
     $('pr-speed').textContent = '';
   }
@@ -656,15 +692,10 @@ async function showPlayerResult(idx) {
 
 async function showPlayerFinal() {
   clearInterval(window._pt);
-  const t = ((await roomRef.child('players').get()).val()) || {};
-  const totals = sortTotals(t);
-  const winner = totals[0];
-  $('player-final-table').innerHTML = '<tr><th>Место</th><th>Игрок</th><th>Очки</th></tr>' +
-    totals.map((p, i) => '<tr><td class="medal">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) +
-      '</td><td>' + (p.char || '') + ' ' + esc(p.name) + '</td><td><b>' + p.total + '</b></td></tr>').join('');
-  if (winner && winner.name === myName) {
-    $('player-final-table').innerHTML += '<tr><td colspan="3" style="text-align:center;font-size:20px">🏆 Ты победил! 🎄</td></tr>';
-  }
+  const rows = await combinedTotals();
+  const winner = rows[0];
+  $('player-final-table').innerHTML = combinedTableHtml(rows) +
+    (winner && winner.name === myName ? '<tr><td colspan="5" style="text-align:center;font-size:20px">🏆 Ты победил! 🎄</td></tr>' : '');
   await fillQuizTotals('player-quiz-table', 'player-quiz-box');
   show('scr-player-final');
 }
@@ -678,7 +709,7 @@ const QUIZ_BLOCKS = [
 ];
 const QUIZ_OFFSETS = [0, 7, 14, 21];
 const QUIZ_TOTAL = 27;
-let quizBlock = 0, quizQ = 1, quizReturn = 'scr-host-lobby', quizAnswered = false;
+let quizBlock = 0, quizQ = 1, quizAnswered = false;
 
 function linearOf(b, q) { return QUIZ_OFFSETS[b] + q - 1; }
 function fromLinear(n) {
@@ -692,18 +723,6 @@ function quizSecondsLeft(st) {
 }
 
 // --- Ведущий ---
-function openQuizHost(fromScreen) {
-  quizReturn = fromScreen;
-  roomRef.child('quizState').get().then(s => {
-    const st = s.val() || {};
-    quizBlock = st.block || 0;
-    quizQ = st.q || 1;
-    renderQuizHost().then(() => show('scr-host-quiz'));
-  });
-}
-$('btn-quiz-lobby').onclick = () => openQuizHost('scr-host-lobby');
-$('btn-quiz-between').onclick = () => openQuizHost('scr-host-between');
-
 $('btn-quiz-open').onclick = async () => {
   await roomRef.child('quizState').set({ block: quizBlock, q: quizQ, accept: true, openT: Date.now() });
   renderQuizHost();
@@ -764,7 +783,8 @@ async function navQuiz(step) {
 }
 $('btn-quiz-prev').onclick = () => navQuiz(-1);
 $('btn-quiz-next').onclick = () => navQuiz(1);
-$('btn-quiz-back').onclick = () => { clearInterval(window._qt); $('hqz-timer').textContent = ''; show(quizReturn); };
+// Кнопка запуска геовикторины — только на последнем вопросе квиза
+$('btn-quiz-to-geo').onclick = () => startRound(0);
 
 async function renderQuizHost() {
   const b = QUIZ_BLOCKS[quizBlock];
@@ -812,6 +832,7 @@ async function renderQuizHost() {
   const lin = linearOf(quizBlock, quizQ);
   $('btn-quiz-prev').disabled = lin <= 0;
   $('btn-quiz-next').disabled = lin >= QUIZ_TOTAL - 1;
+  $('btn-quiz-to-geo').style.display = lin === QUIZ_TOTAL - 1 ? 'inline-block' : 'none';
 }
 
 $('hqz-answers').addEventListener('click', async e => {
@@ -894,13 +915,13 @@ function watchQuiz() {
     if (qs && qs.accept) showPlayerQuiz(qs);
     else if ($('scr-player-quiz').classList.contains('active')) {
       clearInterval(window._pqt);
-      $('pw-status').textContent = 'Ведущий закрыл вопрос…';
+      $('pw-status').textContent = 'Квиз идёт — ждём вопрос…';
       show('scr-player-wait');
     }
   });
 }
 
-// Итоги квиза — отдельной таблицей на финальном экране
+// Итоги квиза по блокам — отдельной таблицей под общей
 async function fillQuizTotals(elId, boxId) {
   const players = ((await roomRef.child('players').get()).val()) || {};
   const box = $(boxId);
@@ -918,7 +939,7 @@ async function fillQuizTotals(elId, boxId) {
     const per = scores.map(s => s[pid] || 0);
     return { name: p.name, char: p.char || '', per: per, total: per.reduce((a, c) => a + c, 0) };
   }).sort((a, b) => b.total - a.total);
-  let html = '<h2>🎄 Итоги квиза</h2><table><tr><th>Игрок</th>' +
+  let html = '<h2>🎄 Итоги квиза по блокам</h2><table><tr><th>Игрок</th>' +
     QUIZ_BLOCKS.map(b => '<th>' + b.name + '</th>').join('') + '<th>Всего</th></tr>';
   html += rows.map(r => '<tr><td>' + r.char + ' ' + esc(r.name) + '</td>' +
     r.per.map(v => '<td>' + v + '</td>').join('') + '<td><b>' + r.total + '</b></td></tr>').join('');
