@@ -137,6 +137,7 @@
   <div class="card center">
     <p class="hint">Блок: <b id="hqz-block"></b> · Вопрос <b id="hqz-num"></b></p>
     <p class="hint" id="hqz-type" style="margin-bottom:8px"></p>
+    <div class="timer" id="hqz-timer"></div>
     <div>
       <button class="btn" id="btn-quiz-open">Показать вопрос игрокам</button>
       <button class="btn secondary" id="btn-quiz-close">Закрыть приём ответов</button>
@@ -165,6 +166,7 @@
 <div class="screen" id="scr-player-quiz">
   <div class="card center">
     <h2 id="pq-title">Квиз</h2>
+    <div class="timer" id="pq-timer"></div>
     <p class="hint" style="margin-bottom:8px">Отвечай, не выкрикивай — балл за правильный ответ!</p>
     <div id="pq-tf" style="display:none">
       <button class="btn" id="pq-true">✔ Правда</button>
@@ -243,6 +245,7 @@ const PLACES = [
 ];
 const ROUND_SECONDS = 60;
 const SKIP_PENALTY = 99999;
+const QUIZ_SECONDS = 60; // время на один вопрос квиза
 
 // Новогодние персонажи — выдаются по одному из пула, без повторов
 const CHARACTERS = ['🎅','🤶','⛄','🦌','🎁','❄️','🌟','🔔','🧦','🍬','🕯️','🥂','🧣','🛷','🍾','🎉'];
@@ -684,6 +687,9 @@ function fromLinear(n) {
   return { block: bi, q: n - QUIZ_OFFSETS[bi] + 1 };
 }
 function quizPath() { return 'quizAnswers/' + quizBlock + '/' + quizQ; }
+function quizSecondsLeft(st) {
+  return Math.max(0, Math.ceil(((st.openT || 0) + QUIZ_SECONDS * 1000 - Date.now()) / 1000));
+}
 
 // --- Ведущий ---
 function openQuizHost(fromScreen) {
@@ -699,32 +705,54 @@ $('btn-quiz-lobby').onclick = () => openQuizHost('scr-host-lobby');
 $('btn-quiz-between').onclick = () => openQuizHost('scr-host-between');
 
 $('btn-quiz-open').onclick = async () => {
-  await roomRef.child('quizState').set({ block: quizBlock, q: quizQ, accept: true });
+  await roomRef.child('quizState').set({ block: quizBlock, q: quizQ, accept: true, openT: Date.now() });
   renderQuizHost();
 };
-$('btn-quiz-close').onclick = async () => {
+async function closeQuizQuestion() {
+  clearInterval(window._qt);
   await roomRef.child('quizState/accept').set(false);
-  const b = QUIZ_BLOCKS[quizBlock];
-  if (b.type === 'tf') {
-    const correct = (await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).get()).val();
-    if (correct) {
-      const ans = ((await roomRef.child(quizPath()).get()).val()) || {};
-      for (const pid in ans) {
-        if ((ans[pid].v || '').toUpperCase() === correct) {
-          const scored = await roomRef.child(quizPath() + '/' + pid + '/scored').get();
-          if (!scored.val()) {
-            await roomRef.child(quizPath() + '/' + pid + '/scored').set(true);
-            await roomRef.child('quizScores/' + quizBlock + '/' + pid).transaction(v => (v || 0) + 1);
-          }
-        }
-      }
-    }
-  }
   renderQuizHost();
-};
+}
+$('btn-quiz-close').onclick = () => closeQuizQuestion();
 $('btn-tf-true').onclick = async () => { await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).set('П'); renderQuizHost(); };
 $('btn-tf-false').onclick = async () => { await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).set('Л'); renderQuizHost(); };
 $('btn-quiz-refresh').onclick = () => renderQuizHost();
+
+// Автоначисление баллов за «правда/ложь»: работает и после автозакрытия по таймеру
+async function scoreTfQuestion() {
+  const b = QUIZ_BLOCKS[quizBlock];
+  if (b.type !== 'tf') return;
+  const correct = (await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).get()).val();
+  if (!correct) return;
+  const ans = ((await roomRef.child(quizPath()).get()).val()) || {};
+  for (const pid in ans) {
+    if ((ans[pid].v || '').toUpperCase() === correct) {
+      const scored = await roomRef.child(quizPath() + '/' + pid + '/scored').get();
+      if (!scored.val()) {
+        await roomRef.child(quizPath() + '/' + pid + '/scored').set(true);
+        await roomRef.child('quizScores/' + quizBlock + '/' + pid).transaction(v => (v || 0) + 1);
+      }
+    }
+  }
+}
+
+// Таймер вопроса квиза у ведущего: 60 секунд, потом автозакрытие
+function tickQuizTimerHost() {
+  clearInterval(window._qt);
+  window._qt = setInterval(async () => {
+    const st = (await roomRef.child('quizState').get()).val() || {};
+    if (st.accept) {
+      const left = quizSecondsLeft(st);
+      $('hqz-timer').textContent = '⏱ ' + left + ' сек';
+      $('hqz-timer').classList.toggle('warn', left <= 10);
+      if (left <= 0) { clearInterval(window._qt); await closeQuizQuestion(); }
+    } else {
+      clearInterval(window._qt);
+      $('hqz-timer').classList.remove('warn');
+      $('hqz-timer').textContent = '⏸ Приём ответов закрыт';
+    }
+  }, 500);
+}
 
 async function navQuiz(step) {
   const n = linearOf(quizBlock, quizQ) + step;
@@ -736,15 +764,16 @@ async function navQuiz(step) {
 }
 $('btn-quiz-prev').onclick = () => navQuiz(-1);
 $('btn-quiz-next').onclick = () => navQuiz(1);
-$('btn-quiz-back').onclick = () => show(quizReturn);
+$('btn-quiz-back').onclick = () => { clearInterval(window._qt); $('hqz-timer').textContent = ''; show(quizReturn); };
 
 async function renderQuizHost() {
   const b = QUIZ_BLOCKS[quizBlock];
+  await scoreTfQuestion();
   $('hqz-title').textContent = '🎄 Квиз: ' + b.name;
   $('hqz-block').textContent = b.name;
   $('hqz-num').textContent = quizQ + ' из ' + b.count;
   $('hqz-type').textContent = b.type === 'tf'
-    ? 'Игроки выбирают «Правда» или «Ложь» — проверка автоматическая'
+    ? 'Игроки выбирают «Правда» или «Ложь» — отметь верный ответ до конца минуты'
     : 'Игроки вписывают ответ — отметь верные кнопкой «Засчитать»';
   $('hqz-tf').style.display = b.type === 'tf' ? 'block' : 'none';
   const correct = (await roomRef.child('quizCorrect/' + quizBlock + '/' + quizQ).get()).val();
@@ -754,6 +783,8 @@ async function renderQuizHost() {
   const st = (await roomRef.child('quizState').get()).val() || {};
   $('btn-quiz-open').disabled = st.accept === true;
   $('btn-quiz-close').disabled = st.accept !== true;
+  if (st.accept) tickQuizTimerHost();
+  else { clearInterval(window._qt); $('hqz-timer').classList.remove('warn'); $('hqz-timer').textContent = '⏸ Приём ответов закрыт'; }
 
   const ans = ((await roomRef.child(quizPath()).get()).val()) || {};
   const entries = Object.entries(ans);
@@ -810,16 +841,37 @@ async function showPlayerQuiz(qs) {
   $('pq-status').textContent = '';
   quizAnswered = false;
   const mine = ((await roomRef.child('quizAnswers/' + qs.block + '/' + qs.q + '/' + myId).get()).val());
+  const expired = Date.now() - (qs.openT || 0) > QUIZ_SECONDS * 1000;
   if (mine) {
     quizAnswered = true;
     $('pq-status').textContent = '✅ Твой ответ принят. Ждём остальных…';
+  } else if (expired) {
+    quizAnswered = true;
+    $('pq-status').textContent = '⏱ Время на вопрос вышло';
   }
   disableQuizInputs();
   show('scr-player-quiz');
+  // Таймер вопроса у игрока: 60 секунд с момента открытия
+  clearInterval(window._pqt);
+  window._pqt = setInterval(async () => {
+    const st = (await roomRef.child('quizState').get()).val() || {};
+    if (!st.accept || st.block !== qs.block || st.q !== qs.q) return;
+    const left = quizSecondsLeft(st);
+    $('pq-timer').textContent = '⏱ ' + left + ' сек';
+    $('pq-timer').classList.toggle('warn', left <= 10);
+    if (left <= 0) {
+      clearInterval(window._pqt);
+      $('pq-timer').textContent = '⏱ Время вышло';
+      quizAnswered = true;
+      disableQuizInputs();
+      $('pq-status').textContent = '⏱ Время вышло — ответ не принят';
+    }
+  }, 500);
 }
 async function sendQuizAnswer(v) {
   const qs = (await roomRef.child('quizState').get()).val() || {};
   if (!qs.accept) { $('pq-status').textContent = 'Приём ответов закрыт'; return; }
+  if (Date.now() - (qs.openT || 0) > QUIZ_SECONDS * 1000) { $('pq-status').textContent = '⏱ Время вышло — ответ не принят'; return; }
   await roomRef.child('quizAnswers/' + qs.block + '/' + qs.q + '/' + myId).set({ v: v, name: myName, ts: Date.now() });
   quizAnswered = true;
   disableQuizInputs();
@@ -841,6 +893,7 @@ function watchQuiz() {
     const qs = snap.val();
     if (qs && qs.accept) showPlayerQuiz(qs);
     else if ($('scr-player-quiz').classList.contains('active')) {
+      clearInterval(window._pqt);
       $('pw-status').textContent = 'Ведущий закрыл вопрос…';
       show('scr-player-wait');
     }
