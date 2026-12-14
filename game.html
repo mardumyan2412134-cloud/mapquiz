@@ -704,11 +704,11 @@ async function showPlayerFinal() {
 const QUIZ_BLOCKS = [
   { name: 'Новый год',      type: 'tf',   count: 7 },
   { name: 'Общая эрудиция', type: 'text', count: 7 },
-  { name: 'Угадай фильм',   type: 'text', count: 7 },
-  { name: 'Угадай музыку',  type: 'text', count: 6 }
+  { name: 'Угадай фильм',   type: 'text', count: 10 },
+  { name: 'Угадай музыку',  type: 'text', count: 10 }
 ];
-const QUIZ_OFFSETS = [0, 7, 14, 21];
-const QUIZ_TOTAL = 27;
+const QUIZ_OFFSETS = [0, 7, 14, 24];
+const QUIZ_TOTAL = 34;
 let quizBlock = 0, quizQ = 1, quizAnswered = false;
 
 function linearOf(b, q) { return QUIZ_OFFSETS[b] + q - 1; }
