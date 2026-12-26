@@ -67,7 +67,7 @@
   <div class="card center">
     <p class="hint" style="margin-bottom:12px">Играется по сети: ведущий на большом экране, игроки — с телефонов</p>
     <p class="hint" style="margin-bottom:12px">Сначала квиз из 4 блоков, затем геовикторина по фото.<br>
-      Гео-баллы: попал в 10 м — 10 баллов, в 50 м — 5, в 100 м — 2, дальше — 0.<br>
+      Гео-баллы: попал в 10 м — 10 баллов, в 50 м — 5, в 200 м — 2, дальше — 0.<br>
       Быстрый ответ даёт бонус до ×1,5. Квиз: 1 балл за верный ответ. <b>Больше очков — лучше!</b></p>
     <button class="btn" id="btn-host">🎅 Я ведущий</button>
     <button class="btn secondary" id="btn-player">⛄ Я игрок</button>
@@ -268,11 +268,21 @@ async function initFirebase() {
     if (r.ok || r.status === 401) {
       firebase.initializeApp(Object.assign({}, firebaseConfig, { databaseURL: DB_URL }));
       DB = firebase.database();
+      applyServerOffset();
       return;
     }
   } catch (e) { /* идём дальше */ }
   throw new Error('База данных не найдена. Проверь, что Realtime Database создана.');
 }
+
+// ===== ЕДИНОЕ ВРЕМЯ ДЛЯ ВСЕХ УСТРОЙСТВ =====
+// Firebase даёт поправку между часами сервера и часами устройства.
+// now() возвращает «серверное» время — таймеры ведущего и игроков идут от одного нуля.
+let serverOffset = 0;
+function applyServerOffset() {
+  DB.ref('.info/serverTimeOffset').on('value', s => { serverOffset = s.val() || 0; });
+}
+function now() { return Date.now() + serverOffset; }
 
 // ===== УТИЛИТЫ =====
 const $ = id => document.getElementById(id);
@@ -292,13 +302,13 @@ function distKm(a, b) {
   const h = Math.sin(dLat/2)**2 + Math.cos(a.lat*d) * Math.cos(b.lat*d) * Math.sin(dLng/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-// ===== НОВАЯ СИСТЕМА БАЛЛОВ ГЕОВИКТОРИНЫ (больше — лучше) =====
-// Ярусы: <=10 м -> 10 баллов, <=50 м -> 5, <=100 м -> 2, дальше -> 0
+// ===== СИСТЕМА БАЛЛОВ ГЕОВИКТОРИНЫ (больше — лучше) =====
+// Ярусы: <=10 м -> 10 баллов, <=50 м -> 5, <=200 м -> 2, дальше -> 0
 // Множитель скорости: мгновенный ответ x1,5, ответ через 60 сек x1,0
 function geoBase(m) {
   if (m <= 10) return 10;
   if (m <= 50) return 5;
-  if (m <= 100) return 2;
+  if (m <= 200) return 2;
   return 0;
 }
 function speedMult(sec) {
@@ -438,7 +448,7 @@ $('btn-host').onclick = async () => {
   role = 'host';
   room = roomCode();
   roomRef = DB.ref('rooms/' + room);
-  await roomRef.set({ state: { phase: 'lobby', round: 0, roundEnd: 0 }, created: Date.now() });
+  await roomRef.set({ state: { phase: 'lobby', round: 0, roundEnd: 0 }, created: now() });
   show('scr-host-lobby');
   $('room-code-big').textContent = room;
   const link = location.origin + location.pathname + '?room=' + room;
@@ -473,7 +483,7 @@ function startRound(idx) {
   const p = places[idx];
   if (!p) { startReview(0); return; }
   currentRoundIdx = idx;
-  roomRef.child('state').set({ phase: 'question', round: idx, roundEnd: Date.now() + ROUND_SECONDS * 1000 });
+  roomRef.child('state').set({ phase: 'question', round: idx, roundEnd: now() + ROUND_SECONDS * 1000 });
   $('hq-title').textContent = 'Раунд ' + (idx + 1) + ' из ' + places.length;
   $('host-photo').src = p.src;
   show('scr-host-question');
@@ -487,7 +497,7 @@ function tickHostTimer(idx) {
   clearInterval(window._ht);
   window._ht = setInterval(async () => {
     const s = await roomRef.child('state/roundEnd').get();
-    const left = Math.max(0, Math.ceil(((s.val() || 0) - Date.now()) / 1000));
+    const left = Math.max(0, Math.ceil(((s.val() || 0) - now()) / 1000));
     $('host-timer').textContent = '⏱ ' + left + ' сек';
     $('host-timer').classList.toggle('warn', left <= 10);
     if (left <= 0) { clearInterval(window._ht); endRound(idx); }
@@ -645,7 +655,7 @@ async function showPlayerQuestion(idx) {
   clearInterval(window._pt);
   window._pt = setInterval(async () => {
     const re = (await roomRef.child('state/roundEnd').get()).val() || 0;
-    const left = Math.max(0, Math.ceil((re - Date.now()) / 1000));
+    const left = Math.max(0, Math.ceil((re - now()) / 1000));
     $('player-timer').textContent = '⏱ ' + left + ' сек';
     $('player-timer').classList.toggle('warn', left <= 10);
     if (left <= 0) clearInterval(window._pt);
@@ -656,7 +666,7 @@ $('btn-answer').onclick = async () => {
   if (!playerPick) { $('player-answer-status').textContent = 'Сначала поставь метку на карте!'; return; }
   const st = (await roomRef.child('state').get()).val();
   await roomRef.child('answers/' + st.round + '/' + myId).set({
-    lat: playerPick.lat, lng: playerPick.lng, name: myName, ts: Date.now()
+    lat: playerPick.lat, lng: playerPick.lng, name: myName, ts: now()
   });
   $('btn-answer').disabled = true;
   $('player-answer-status').textContent = '✅ Ответ принят! Ждём остальных…';
@@ -719,12 +729,12 @@ function fromLinear(n) {
 }
 function quizPath() { return 'quizAnswers/' + quizBlock + '/' + quizQ; }
 function quizSecondsLeft(st) {
-  return Math.max(0, Math.ceil(((st.openT || 0) + QUIZ_SECONDS * 1000 - Date.now()) / 1000));
+  return Math.max(0, Math.ceil(((st.openT || 0) + QUIZ_SECONDS * 1000 - now()) / 1000));
 }
 
 // --- Ведущий ---
 $('btn-quiz-open').onclick = async () => {
-  await roomRef.child('quizState').set({ block: quizBlock, q: quizQ, accept: true, openT: Date.now() });
+  await roomRef.child('quizState').set({ block: quizBlock, q: quizQ, accept: true, openT: now() });
   renderQuizHost();
 };
 async function closeQuizQuestion() {
@@ -862,7 +872,7 @@ async function showPlayerQuiz(qs) {
   $('pq-status').textContent = '';
   quizAnswered = false;
   const mine = ((await roomRef.child('quizAnswers/' + qs.block + '/' + qs.q + '/' + myId).get()).val());
-  const expired = Date.now() - (qs.openT || 0) > QUIZ_SECONDS * 1000;
+  const expired = now() - (qs.openT || 0) > QUIZ_SECONDS * 1000;
   if (mine) {
     quizAnswered = true;
     $('pq-status').textContent = '✅ Твой ответ принят. Ждём остальных…';
@@ -892,8 +902,8 @@ async function showPlayerQuiz(qs) {
 async function sendQuizAnswer(v) {
   const qs = (await roomRef.child('quizState').get()).val() || {};
   if (!qs.accept) { $('pq-status').textContent = 'Приём ответов закрыт'; return; }
-  if (Date.now() - (qs.openT || 0) > QUIZ_SECONDS * 1000) { $('pq-status').textContent = '⏱ Время вышло — ответ не принят'; return; }
-  await roomRef.child('quizAnswers/' + qs.block + '/' + qs.q + '/' + myId).set({ v: v, name: myName, ts: Date.now() });
+  if (now() - (qs.openT || 0) > QUIZ_SECONDS * 1000) { $('pq-status').textContent = '⏱ Время вышло — ответ не принят'; return; }
+  await roomRef.child('quizAnswers/' + qs.block + '/' + qs.q + '/' + myId).set({ v: v, name: myName, ts: now() });
   quizAnswered = true;
   disableQuizInputs();
   $('pq-status').textContent = '✅ Ответ принят! Ждём остальных…';
